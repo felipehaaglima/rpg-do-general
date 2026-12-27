@@ -397,11 +397,12 @@ function makeWolf() {
 let wolfTemplate = null, wolfClips = [];
 function makeModelWolf() {
   const model = SkeletonUtils.clone(wolfTemplate);
-  model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  const scale = 1.62 / Math.max(size.y, .001);
-  model.scale.setScalar(scale);
+  const scale = THREE.MathUtils.clamp(1.62 / Math.max(size.y, .001), .05, 4);
+  model.scale.setScalar(scale); model.updateMatrixWorld(true);
   const box2 = new THREE.Box3().setFromObject(model);
   model.position.y = -box2.min.y;
   const group = new THREE.Group(); group.add(model);
