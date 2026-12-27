@@ -69,3 +69,21 @@ Pulo bem timed (alto) escapa dos golpes de chão.
   de punir com pesado e skill 2.
 - **Fase 2** (metade da vida): rugido, chama 2 goblins, fica mais rápido, combo
   vira 4 golpes e libera o 🌀 giro devastador em área.
+
+## Progressão
+
+- **XP** por abate e por contrato; nível sobe vida (+12%), dano (+10%), mana e
+  reduz cooldown das skills. Quem cai no contrato ganha metade do XP.
+- **Contratos** no quadro: Fácil (90 ouro/60 XP), Médio (150/100, pede Nv. 2),
+  Difícil (240/160, pede Nv. 4). Inimigos escalam; salário dos contratados sai
+  da recompensa.
+- **Reputação:** contratos vencidos sobem o rank (Bronze → Prata → Ouro →
+  Diamante → Lendário), cada rank paga bônus na recompensa.
+- **Ferreiro:** alterna ⚔️ armas e 🛡️ armaduras do trio até +5, custo crescente.
+  Arma +15% dano por nível; armadura +vida e -8% dano recebido por nível.
+- **Candidatos** acompanham o nível do general e têm talento: 💪 Forte,
+  🧱 Resistente, 💨 Rápido, 🧠 Sábio.
+- **Poções:** compra no poço da vila (25 ouro, até 3), usa com R / Start / 🧪,
+  cura 40% do trio.
+- **Conquistas** e **save** no aparelho: trio, ouro, rank, poções e contrato
+  continuam ao reabrir o link; escolher classe no menu começa jogo novo.

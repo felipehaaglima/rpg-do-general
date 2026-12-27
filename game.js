@@ -195,6 +195,38 @@ const state = {
   candidates: [], // guerreiros da facção esperando contrato na praça
   generalClass: "knight",
   factionId: "human",
+  contractTier: 1, // 1 fácil, 2 médio, 3 difícil (quadro de contratos troca)
+  contractsWon: 0,
+  reputation: 0,
+  potions: 1,
+  achievements: [],
+};
+
+const TALENTS = {
+  forte: { label: "💪 Forte", desc: "+12% dano" },
+  resistente: { label: "🧱 Resistente", desc: "+20% vida" },
+  rapido: { label: "💨 Rápido", desc: "+12% velocidade" },
+  sabio: { label: "🧠 Sábio", desc: "+60% mana" },
+};
+const RANKS = [
+  { min: 0, label: "🥉 Bronze" }, { min: 3, label: "🥈 Prata" },
+  { min: 7, label: "🥇 Ouro" }, { min: 12, label: "💎 Diamante" },
+  { min: 20, label: "👑 Lendário" },
+];
+function reputationRank() {
+  return [...RANKS].reverse().find((r) => state.contractsWon >= r.min) || RANKS[0];
+}
+function unlockAchievement(id, label) {
+  if (state.achievements.includes(id)) return;
+  state.achievements.push(id);
+  toast(`🏆 Conquista: ${label}`, 5);
+  playTone(990, 0.25, "triangle", 0.06);
+}
+
+const CONTRACTS = {
+  1: { label: "Fácil", reward: 90, xp: 60, scale: 1 },
+  2: { label: "Médio", reward: 150, xp: 100, scale: 1.45 },
+  3: { label: "Difícil", reward: 240, xp: 160, scale: 2 },
 };
 
 const npc = {
@@ -311,6 +343,12 @@ function createMember(recipe, index) {
     radius: 22,
     hp: maxHp,
     maxHp,
+    baseMaxHp: maxHp,
+    level: recipe.level || 1,
+    xp: recipe.xp || 0,
+    weapon: recipe.weapon || 0,
+    armor: recipe.armor || 0,
+    talent: recipe.talent || null,
     mana: 100,
     maxMana: 100,
     stamina: 100,
@@ -333,6 +371,109 @@ function createMember(recipe, index) {
   };
 }
 
+// ---------- progressão e save ----------
+function memberDamageScale(member) {
+  return (1 + 0.10 * (member.level - 1)) * (1 + 0.15 * member.weapon)
+    * (member.talent === "forte" ? 1.12 : 1);
+}
+
+function applyMemberStats(member, healFull = false) {
+  const ratio = member.maxHp > 0 ? member.hp / member.maxHp : 1;
+  member.maxHp = Math.round((member.baseMaxHp * (1 + 0.12 * (member.level - 1)) + member.armor * 18)
+    * (member.talent === "resistente" ? 1.2 : 1));
+  member.hp = healFull ? member.maxHp : clamp(Math.round(member.maxHp * ratio), member.hp > 0 ? 1 : 0, member.maxHp);
+}
+
+function gainXp(member, amount) {
+  member.xp += amount;
+  let leveled = false;
+  while (member.xp >= member.level * 100) {
+    member.xp -= member.level * 100;
+    member.level += 1;
+    leveled = true;
+  }
+  if (leveled) {
+    applyMemberStats(member, true);
+    addFloater(member.x, member.y - 78, `⭐ Nv. ${member.level}!`, "#ffd166", 20);
+    burst(member.x, member.y, "#ffd166", 34, 260);
+    playTone(880, 0.22, "triangle", 0.06);
+  }
+  return leveled;
+}
+
+const SAVE_KEY = "rpg-general-save-v1";
+
+function saveGame() {
+  if (!state.party.length) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      factionId: state.factionId,
+      generalClass: state.generalClass,
+      gold: state.gold,
+      hearts: state.hearts,
+      contractTier: state.contractTier,
+      contractsWon: state.contractsWon,
+      reputation: state.reputation,
+      potions: state.potions,
+      achievements: state.achievements,
+      party: state.party.map((m) => ({
+        name: m.name, classId: m.classId, role: m.role,
+        level: m.level, xp: m.xp, weapon: m.weapon, armor: m.armor, talent: m.talent,
+      })),
+    }));
+  } catch {}
+}
+
+function loadSave() {
+  try {
+    const save = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+    return save?.party?.length ? save : null;
+  } catch {
+    return null;
+  }
+}
+
+function continueGame() {
+  const save = loadSave();
+  if (!save) return;
+  const faction = FACTIONS[save.factionId] || FACTIONS.human;
+  state.factionId = save.factionId;
+  state.generalClass = save.generalClass;
+  state.gold = save.gold ?? 100;
+  state.hearts = save.hearts ?? CONFIG.heartsStart;
+  state.contractTier = save.contractTier || 1;
+  state.contractsWon = save.contractsWon || 0;
+  state.reputation = save.reputation || 0;
+  state.potions = save.potions ?? 1;
+  state.achievements = save.achievements || [];
+  state.party = save.party.map((saved, index) => {
+    const member = createMember({
+      name: saved.name, faction: faction.label, factionId: save.factionId,
+      classId: saved.classId, role: saved.role,
+      level: saved.level, xp: saved.xp, weapon: saved.weapon, armor: saved.armor, talent: saved.talent,
+    }, index);
+    applyMemberStats(member, true);
+    return member;
+  });
+  state.enemies = [];
+  state.projectiles = [];
+  state.particles = [];
+  state.floaters = [];
+  state.zones = [];
+  state.telegraphs = [];
+  state.effects = [];
+  state.focus = null;
+  state.wave = 0;
+  state.scene = "village";
+  state.mode = "village";
+  state.paused = false;
+  setupVillage();
+  document.getElementById("menu").classList.add("hidden");
+  document.getElementById("death").classList.add("hidden");
+  toast(`Save carregado: trio Nv. ${state.party[0].level}, ${state.gold} ouro. Portão pra lutar.`, 5);
+}
+
+
 function startGame(generalClass, factionId = selectedFaction) {
   state.generalClass = generalClass;
   state.factionId = factionId;
@@ -348,13 +489,20 @@ function startGame(generalClass, factionId = selectedFaction) {
   state.wave = 0;
   state.hearts = CONFIG.heartsStart;
   state.gold = 100;
+  state.contractTier = 1;
+  state.contractsWon = 0;
+  state.reputation = 0;
+  state.potions = 1;
+  state.achievements = [];
+  try { localStorage.removeItem(SAVE_KEY); } catch {}
   state.scene = "village";
   state.mode = "village";
   state.paused = false;
   setupVillage();
   document.getElementById("menu").classList.add("hidden");
   document.getElementById("death").classList.add("hidden");
-  toast("Vila da tua facção: contrata 2 guerreiros na praça (30 ouro cada) e entra pelo portão.", 5);
+  saveGame();
+  toast("Vila da tua facção: contrata 2 guerreiros na praça e entra pelo portão.", 5);
 }
 
 // Praça da vila: 4 candidatos da mesma facção, classes variadas.
@@ -378,13 +526,17 @@ function setupVillage() {
     { x: W / 2 - 170, y: 300 }, { x: W / 2 - 60, y: 390 },
     { x: W / 2 + 70, y: 390 }, { x: W / 2 + 180, y: 300 },
   ];
+  const generalLevel = state.party[0]?.level || 1;
   state.candidates = classes.map((classId, i) => {
+    const level = Math.max(1, generalLevel + (i === 3 ? 1 : 0));
+    const talent = Object.keys(TALENTS)[Math.floor(Math.random() * 4)];
     const member = createMember(
-      { name: faction.names[i], faction: faction.label, factionId: state.factionId, classId, role: "companion" }, i + 1);
+      { name: faction.names[i], faction: faction.label, factionId: state.factionId, classId, role: "companion", level, talent }, i + 1);
+    applyMemberStats(member, true);
     member.x = spots[i].x;
     member.y = spots[i].y;
     member.facing = Math.PI / 2;
-    member.cost = 30;
+    member.cost = 30 + 15 * (level - 1) + 10;
     member.hired = false;
     return member;
   });
@@ -409,6 +561,7 @@ function hireCandidate(candidate) {
   burst(candidate.x, candidate.y, "#e8b84b", 26, 220);
   addFloater(candidate.x, candidate.y - 62, `${candidate.name} entrou!`, "#e8b84b", 18);
   playTone(660, 0.16, "triangle", 0.05);
+  saveGame();
   toast(state.party.length >= 3
     ? "Trio montado! Portão ao norte pra lutar."
     : `${candidate.name} contratado. Falta ${3 - state.party.length} guerreiro.`);
@@ -431,8 +584,21 @@ function enterArena() {
     : "Arena: Leve/Enter começa a onda 1. Ferreiro cura no canto.", 4.5);
 }
 
-function returnToVillage(reward) {
+function returnToVillage() {
+  const contract = CONTRACTS[state.contractTier];
+  const salaries = state.party.slice(1).reduce((sum, m) => sum + 10 + 5 * m.level, 0);
+  state.contractsWon += 1;
+  state.reputation += state.contractTier;
+  const rankBonus = Math.round(contract.reward * 0.08 * RANKS.indexOf(reputationRank()));
+  const reward = Math.max(0, contract.reward + rankBonus - salaries);
+  if (state.contractsWon === 1) unlockAchievement("primeiro-contrato", "Primeiro contrato cumprido");
+  if (state.contractsWon === 5) unlockAchievement("cinco-contratos", "Nome conhecido na vila");
+  if (state.contractTier === 3) unlockAchievement("contrato-dificil", "Contrato difícil no bolso");
+  if (state.party[0].level >= 5) unlockAchievement("general-nv5", "General de respeito (Nv. 5)");
   state.gold += reward;
+  for (const member of state.party) {
+    gainXp(member, member.hp <= 0 ? Math.round(contract.xp / 2) : contract.xp);
+  }
   state.scene = "village";
   state.mode = "village";
   state.enemies = [];
@@ -445,7 +611,8 @@ function returnToVillage(reward) {
     member.y = 470;
   });
   burst(W / 2, 430, "#e8b84b", 60, 300);
-  toast(`Vitória! +${reward} ouro. Trio curado na vila — portão pra lutar de novo.`, 5);
+  saveGame();
+  toast(`Vitória ${contract.label}! +${reward} ouro (salários ${salaries}, bônus ${reputationRank().label} +${rankBonus}) e +${contract.xp} XP. Contratos: ${state.contractsWon}.`, 6);
 }
 
 function createEnemy(type, x, y) {
@@ -456,6 +623,7 @@ function createEnemy(type, x, y) {
     boss: { name: CONFIG.bossName, hp: 760, speed: 76, radius: 48, damage: 34, range: 92, color: "#d95d5d", icon: "👹" },
   }[type];
 
+  const scale = CONTRACTS[state.contractTier]?.scale || 1;
   return {
     id: `enemy-${Math.random().toString(36).slice(2)}`,
     type,
@@ -464,10 +632,10 @@ function createEnemy(type, x, y) {
     y,
     z: 0,
     radius: base.radius,
-    hp: base.hp,
-    maxHp: base.hp,
+    hp: Math.round(base.hp * scale),
+    maxHp: Math.round(base.hp * scale),
     speed: base.speed,
-    damage: base.damage,
+    damage: Math.round(base.damage * (1 + (scale - 1) * 0.6)),
     range: base.range,
     color: base.color,
     icon: base.icon,
@@ -531,7 +699,7 @@ function spawnWave(wave) {
 
 function nextWaveOrVictory() {
   if (state.wave >= 3) {
-    returnToVillage(120);
+    returnToVillage();
     return;
   }
   state.mode = "prep";
@@ -567,6 +735,7 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
   if (source?.factionId === "draconian" && options.skill) multiplier *= 1.15; // Sangue de dragão
   if (source?.factionId === "elf" && Math.random() < 0.15) { multiplier *= 1.6; critical = true; } // Olho élfico
   if (enemy.type === "boss" && state.time < enemy.tiredUntil) multiplier *= 1.5; // janela de punição
+  if (options.skill && source?.level) multiplier *= memberDamageScale(source);
   const finalAmount = Math.round(amount * multiplier);
   enemy.hp -= finalAmount;
   enemy.hurtTimer = 0.16;
@@ -585,6 +754,17 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
   if (enemy.hp <= 0) {
     burst(enemy.x, enemy.y, "#e8b84b", enemy.type === "boss" ? 70 : 24, 260);
     addFloater(enemy.x, enemy.y - 54, "derrotado", "#e8b84b");
+    const killXp = { goblin: 8, orc: 14, shaman: 12, boss: 50 }[enemy.type] || 8;
+    for (const member of state.party) if (member.hp > 0) gainXp(member, killXp);
+    if (enemy.type === "boss") {
+      state.gold += 40;
+      addFloater(enemy.x, enemy.y - 82, "+40 ouro do boss", "#e8b84b", 18);
+      unlockAchievement("primeiro-boss", "Quebra-Bandeiras quebrado");
+    } else if (Math.random() < 0.35) {
+      const drop = 4 + Math.floor(Math.random() * 9);
+      state.gold += drop;
+      addFloater(enemy.x, enemy.y - 82, `+${drop} ouro`, "#e8b84b", 15);
+    }
     if (aliveEnemies().length === 0 && state.mode === "playing") {
       setTimeout(nextWaveOrVictory, 650);
     }
@@ -598,7 +778,8 @@ function damageParty(member, amount) {
     return;
   }
 
-  let remaining = member.factionId === "dwarf" ? amount * 0.85 : amount; // Pele de pedra
+  let remaining = (member.factionId === "dwarf" ? amount * 0.85 : amount)
+    * Math.max(0.55, 1 - 0.08 * (member.armor || 0)); // Pele de pedra + armadura
   if (member.shield > 0) {
     const absorbed = Math.min(member.shield, remaining);
     member.shield -= absorbed;
@@ -655,7 +836,8 @@ function performBasicAttack(member, heavy = false, charge = 0) {
   const companionScale = member.role === "main" ? 1 : CONFIG.companionBasicDamageScale;
   // Pesado bate bem mais forte; no ar, o golpe ganha bônus de queda.
   const damage = (heavy ? data.heavyDamage * 1.35 : data.lightDamage)
-    * (1 + charge * 1.1) * (airborne ? (heavy ? 1.45 : 1.25) : 1) * buff * companionScale;
+    * (1 + charge * 1.1) * (airborne ? (heavy ? 1.45 : 1.25) : 1) * buff * companionScale
+    * memberDamageScale(member);
   const direction = { x: Math.cos(member.facing), y: Math.sin(member.facing) };
 
   // Combo de pulo + pesado: cada vocação tem sua queda especial.
@@ -809,7 +991,7 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   const skillId = CLASSES[member.classId].skills[skillIndex];
   const skill = SKILLS[skillId];
   member.mana -= skill.mana;
-  member.skillCooldowns[skillIndex] = skill.cooldown;
+  member.skillCooldowns[skillIndex] = skill.cooldown * Math.max(0.6, 1 - 0.06 * (member.level - 1));
   member.facing = Math.atan2(targetY - member.y, targetX - member.x);
   // Nome do poder na tela, na cor dele: tu sempre sabes o que acabou de sair.
   addFloater(member.x, member.y - 64, `${skill.icon} ${skill.name}`, skill.color, 20);
@@ -977,7 +1159,8 @@ function updateTimers(dt) {
     member.attackAnim = Math.max(0, (member.attackAnim || 0) - dt);
     member.hurtTimer = Math.max(0, member.hurtTimer - dt);
     member.rollTimer = Math.max(0, member.rollTimer - dt);
-    member.mana = clamp(member.mana + dt * 7 * (member.factionId === "human" ? 1.4 : 1), 0, member.maxMana);
+    member.mana = clamp(member.mana + dt * 7 * (member.factionId === "human" ? 1.4 : 1)
+        * (member.talent === "sabio" ? 1.6 : 1) * (1 + 0.05 * (member.level - 1)), 0, member.maxMana);
     member.skillCooldowns = member.skillCooldowns.map((value) => Math.max(0, value - dt));
     if (member.z > 0 || member.vz !== 0) {
       member.z += member.vz * dt;
@@ -1680,7 +1863,7 @@ window.addEventListener("keydown", (event) => {
     if (state.focus) cancelFocus();
     else state.paused = !state.paused;
   }
-  if (key === "r" && state.mode === "victory") location.reload();
+  if (key === "r") usePotion();
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
   if (key === keys.interact) interact();
   if (key === keys.jump) actionJump();
@@ -1701,6 +1884,16 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keyup", (event) => {
   input.keys.delete(event.key.toLowerCase());
 });
+
+const continueButton = document.getElementById("continue-game");
+if (continueButton) {
+  const save = loadSave();
+  if (save) {
+    continueButton.classList.remove("hidden");
+    continueButton.textContent = `▶ Continuar — trio Nv. ${save.party[0].level}, ${save.gold} ouro`;
+  }
+  continueButton.addEventListener("click", continueGame);
+}
 
 document.querySelectorAll(".faction-card").forEach((button) => {
   button.addEventListener("click", () => {
@@ -1782,6 +1975,18 @@ function actionRoll() {
   burst(main.x, main.y, "#bfe3ff", 10, 130);
 }
 
+function usePotion() {
+  if (state.mode !== "playing" && state.scene !== "arena") return;
+  if (state.potions <= 0) {
+    toast("Sem poção. Compra no poço da vila por 25 ouro.");
+    return;
+  }
+  state.potions -= 1;
+  for (const member of state.party) healMember(member, Math.round(member.maxHp * 0.4));
+  addFloater(mainCharacter().x, mainCharacter().y - 84, "🧪 poção!", "#8ee6a0", 19);
+  saveGame();
+}
+
 function interact() {
   const main = mainCharacter();
   if (!main) return;
@@ -1791,12 +1996,51 @@ function interact() {
     if (candidate) return hireCandidate(candidate);
     if (Math.hypot(main.x - VILLAGE.gate.x, main.y - VILLAGE.gate.y) < 92) return enterArena();
     if (Math.hypot(main.x - VILLAGE.board.x, main.y - VILLAGE.board.y) < 82) {
-      toast("Contrato: limpar 3 ondas na arena. Recompensa: 120 ouro.", 4);
+      const next = state.contractTier % 3 + 1;
+      const required = next === 2 ? 2 : next === 3 ? 4 : 1;
+      if (main.level < required) {
+        toast(`Contrato ${CONTRACTS[next].label} pede general Nv. ${required} (tu és Nv. ${main.level}). Fica no ${CONTRACTS[state.contractTier].label}.`, 5);
+        return;
+      }
+      state.contractTier = next;
+      const contract = CONTRACTS[state.contractTier];
+      saveGame();
+      toast(`Contrato ${contract.label}: 3 ondas, recompensa ${contract.reward} ouro e ${contract.xp} XP. Rank ${reputationRank().label} · ${state.contractsWon} contratos.`, 5);
+      return;
+    }
+    if (Math.hypot(main.x - VILLAGE.well.x, main.y - VILLAGE.well.y) < 78) {
+      if (state.potions >= 3) toast("Mochila cheia: 3 poções. Usa com R / botão 🧪.");
+      else if (state.gold < 25) toast("Poção custa 25 ouro no poço da vila.");
+      else {
+        state.gold -= 25;
+        state.potions += 1;
+        saveGame();
+        toast(`🧪 Poção comprada (${state.potions}/3). Usa com R, Start no controle ou botão 🧪: cura 40% do trio.`, 5);
+      }
       return;
     }
     if (Math.hypot(main.x - VILLAGE.blacksmith.x, main.y - VILLAGE.blacksmith.y) < 86) {
       for (const member of state.party) healMember(member, 999);
-      toast("Ferreiro: “Trio remendado. Não morre de bobeira, general.”");
+      const weaponLevel = Math.min(...state.party.map((m) => m.weapon));
+      const armorLevel = Math.min(...state.party.map((m) => m.armor));
+      const kind = weaponLevel <= armorLevel ? "weapon" : "armor";
+      const nextLevel = (kind === "weapon" ? weaponLevel : armorLevel) + 1;
+      if (nextLevel > 5) {
+        toast("Ferreiro: “Teu trio já tá no melhor que eu faço (+5).”");
+        return;
+      }
+      const cost = 50 + 40 * (nextLevel - 1);
+      if (state.gold >= cost) {
+        state.gold -= cost;
+        for (const member of state.party) {
+          member[kind] = Math.max(member[kind], nextLevel);
+          applyMemberStats(member);
+        }
+        saveGame();
+        toast(`Ferreiro: ${kind === "weapon" ? "⚔️ armas" : "🛡️ armaduras"} do trio +${nextLevel} por ${cost} ouro. Interage de novo pra próxima.`, 5);
+      } else {
+        toast(`Ferreiro: trio curado. Próxima melhoria (${kind === "weapon" ? "⚔️ armas" : "🛡️ armaduras"} +${nextLevel}) custa ${cost} ouro.`, 5);
+      }
       return;
     }
     toast("Chega perto de um guerreiro, do quadro ou do portão e aperta X.");
@@ -1911,6 +2155,7 @@ function pollGamepad() {
   if (state.mode === "menu" && justPressed(pad.jump)) startGame("knight");
   if (state.mode === "prep" && justPressed(pad.jump)) spawnWave(state.wave + 1);
 
+  if (justPressed(9)) usePotion(); // Start
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
   if (justReleased(pad.heavy)) releaseHeavyCharge();
@@ -1990,6 +2235,7 @@ function setupTouch() {
     jump: actionJump,
     roll: actionRoll,
     interact: () => interact(),
+    potion: usePotion,
     skill1: () => tryUseSkill(0, 0),
     skill2: () => tryUseSkill(0, 1),
     companion1Skill1: () => tryUseSkill(1, 0),
@@ -2386,7 +2632,10 @@ function drawCharacter(entity, isEnemy = false) {
   ctx.fillStyle = "#fff";
   ctx.strokeStyle = "rgba(0,0,0,0.7)";
   ctx.lineWidth = 3;
-  const label = isEnemy ? entity.name : `${entity.name} · ${entity.faction} ${CLASSES[entity.classId].label}`;
+  const label = isEnemy ? entity.name
+    : entity.cost && !entity.hired
+      ? `${entity.name} Nv.${entity.level} ${TALENTS[entity.talent]?.label || ""} · 🪙${entity.cost}`
+      : `${entity.name} · ${entity.faction} ${CLASSES[entity.classId].label}`;
   if (!isEnemy && entity.role === "main") ctx.fillStyle = "#e8b84b";
   ctx.strokeText(label, entity.x, y - bodyR - 34);
   ctx.fillText(label, entity.x, y - bodyR - 34);
@@ -2597,7 +2846,7 @@ function drawHud() {
     ctx.font = "800 14px system-ui";
     ctx.fillStyle = "#fff";
     const prefix = index === 0 ? "▼ VOCÊ" : `LB/LT ${index}`;
-    ctx.fillText(`${FACTIONS[member.factionId].icon} ${member.name} · ${prefix}`, x + 10, y + 20);
+    ctx.fillText(`${FACTIONS[member.factionId].icon} ${member.name} Nv.${member.level} · ${prefix}`, x + 10, y + 20);
     drawBar(x + 10, y + 27, 126, 9, Math.max(0, member.hp), member.maxHp, "#69db7c");
     drawBar(x + 10, y + 40, 126, 7, member.mana, member.maxMana, "#74c0fc");
     ctx.font = "700 12px system-ui";
@@ -2627,8 +2876,8 @@ function drawHud() {
   ctx.font = "800 16px system-ui";
   ctx.fillStyle = "#fff";
   ctx.fillText(state.scene === "village"
-    ? `🪙 ${state.gold} ouro · trio ${state.party.length}/3`
-    : `Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)} · 🪙 ${state.gold}`, W - 20, 28);
+    ? `🪙 ${state.gold} · 🧪 ${state.potions} · ${reputationRank().label} · trio ${state.party.length}/3`
+    : `Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)} · 🪙 ${state.gold} · 🧪 ${state.potions}`, W - 20, 28);
   drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
@@ -2639,10 +2888,10 @@ function drawHud() {
     const items = kind === "gamepad"
       ? [["🕹️", "mover"], [inputLabel("light"), "leve"], [inputLabel("heavy"), "pesado"],
          [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("skill1"), "interagir/skill"]]
+         [inputLabel("skill1"), "interagir/skill"], ["Start", "🧪 poção"]]
       : [["WASD", "mover"], [`${inputLabel("light")}/clique`, "leve"], [`${inputLabel("heavy")}/clique dir.`, "pesado"],
          [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("interact"), "interagir"]];
+         [inputLabel("interact"), "interagir"], ["R", "🧪 poção"]];
     ctx.font = "800 13px system-ui";
     const widths = items.map(([btn, label]) => ctx.measureText(`${btn} ${label}`).width + 34);
     const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 8;
@@ -2704,7 +2953,7 @@ function drawHud() {
     ctx.lineWidth = 5;
     const objective = state.party.length < 3
       ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : inputLabel(currentInputKind() === "gamepad" ? "skill1" : "interact")} perto deles`
-      : "Trio pronto: entra pelo portão ao norte";
+      : `Trio pronto: contrato ${CONTRACTS[state.contractTier].label} no portão ao norte`;
     ctx.strokeText(objective, W / 2, 112);
     ctx.fillText(objective, W / 2, 112);
   }

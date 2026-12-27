@@ -340,6 +340,18 @@ body.touch #stage {
   padding: 12px 22px;
 }
 
+#touch-potion {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  border-radius: 999px;
+  background: rgba(105, 219, 124, 0.85);
+  color: #10240f;
+  padding: 8px 16px;
+}
+
 #touch-confirm {
   position: absolute;
   left: 50%;
