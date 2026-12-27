@@ -319,16 +319,16 @@ function normalize(x, y) {
   return { x: x / length, y: y / length };
 }
 
-function toast(text, seconds = 2.6) {
+function toast(text, seconds = 2) {
   const el = document.getElementById("toast");
   el.textContent = text;
   el.classList.remove("hidden");
   state.message = text;
-  state.messageUntil = state.time + seconds;
+  state.messageUntil = performance.now() + seconds * 1000;
 }
 
 function hideToastIfExpired() {
-  if (state.message && state.time > state.messageUntil) {
+  if (state.message && performance.now() > state.messageUntil) {
     document.getElementById("toast").classList.add("hidden");
     state.message = "";
   }
@@ -3656,7 +3656,7 @@ function draw() {
 
   const drawables = [
     ...state.party.map((entity) => ({ entity, enemy: false })),
-    ...state.enemies.map((entity) => ({ entity, enemy: true })),
+    ...state.enemies.filter((entity) => entity.hp > 0).map((entity) => ({ entity, enemy: true })),
   ].sort((a, b) => a.entity.y - b.entity.y);
   for (const item of drawables) drawCharacter(item.entity, item.enemy);
 
@@ -3726,7 +3726,8 @@ function frame(timestamp) {
 
   if (!state.paused && state.mode !== "menu") {
     if (state.hitstop > 0) state.hitstop -= realDt;
-    const dt = realDt * (state.focus ? CONFIG.focusTimeScale : 1) * (state.hitstop > 0 ? 0.12 : 1);
+    const slowmo = state.focus || selectedCompanionIndex() !== 0;
+    const dt = realDt * (slowmo ? CONFIG.focusTimeScale : 1) * (state.hitstop > 0 ? 0.12 : 1);
     state.time += dt;
     updateTimers(dt);
     updatePlayer(realDt); // general continua responsivo mesmo mirando magia
