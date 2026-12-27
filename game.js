@@ -3077,6 +3077,68 @@ function spriteCell(entity, isEnemy) {
 }
 
 
+// Renderiza pixel art original com animação: andar (pernas/braços), atacar,
+// rolar, pular e piscar ao apanhar. Paleta muda por facção/classe.
+function drawPixelSprite(entity, isEnemy, r, scale, dirX, moving) {
+  const key = isEnemy
+    ? ({ goblin:"goblin", orc:"orc", shaman:"shaman", wolf:"wolf",
+         goblinArcher:"goblin", shieldOrc:"shieldOrc", boss:"boss" })[entity.type]
+    : entity.classId;
+  const map = window.PIXEL_SPRITES?.[key] || window.PIXEL_SPRITES?.knight;
+  if (!map) return false;
+  const skin = { human:"#e8b48c", orc:"#7fae5a", monkey:"#b08968", elf:"#f2d5b8",
+    dwarf:"#e0a878", draconian:"#c06a7a" }[entity.factionId] || (isEnemy ? "#7fae5a" : "#e8b48c");
+  const cloth = { knight:"#315a9e", archer:"#3f7a3a", healer:"#e8e2d0", mage:"#5b3a8c",
+    rogue:"#334155" }[entity.classId] || entity.color || "#6b4a2f";
+  const palette = { K:"#17131f", S:skin, H:entity.classId==="mage"?"#5b3a8c":"#2f4632",
+    C:cloth, A:entity.type==="wolf"?"#7d8798":"#aeb9c9", G:"#e8b84b", W:"#f4f1e6",
+    B:"#6b4a2f", E:"#17131f", R:"#b83a3a", P:"#b07fe8" };
+  if (entity.hurtTimer > 0) for (const k in palette) if (k !== "K") palette[k] = "#ffffff";
+  const height = r * (entity.type === "boss" ? 3.6 : entity.type === "wolf" ? 2.5 : 3.9) * scale;
+  const px = height / map.length;
+  const frame = moving ? Math.floor(state.time * 9 + entity.x * 0.08) % 4 : 0;
+  const legShift = [0, 1, 0, -1][frame];
+  const armShift = [0, -1, 0, 1][frame];
+  const attack = entity.attackAnim > 0
+    ? Math.sin((0.24 - entity.attackAnim) / 0.24 * Math.PI) : 0;
+  ctx.save();
+  ctx.translate(entity.x, entity.y - (entity.z || 0) + r * 0.92);
+  if (entity.rollTimer > 0) ctx.rotate((0.34 - entity.rollTimer) / 0.34 * Math.PI * 2);
+  ctx.rotate((dirX >= 0 ? 1 : -1) * attack * 0.18);
+  ctx.scale(dirX < -0.18 ? -1 : 1, 1);
+  ctx.imageSmoothingEnabled = false;
+  map.forEach((row, rowIndex) => {
+    const isLeg = rowIndex >= map.length - 4;
+    const isArm = rowIndex >= 7 && rowIndex <= 10;
+    const offsetX = (isLeg ? legShift : isArm ? armShift : 0) * px * 0.7
+      + attack * px * (rowIndex < 11 ? 1.2 : 0.3);
+    const bobY = moving && !isLeg ? -Math.abs(Math.sin(state.time * 9 + entity.x * 0.08)) * px * 0.45 : 0;
+    [...row].forEach((ch, colIndex) => {
+      if (ch === "." || ch === " ") return;
+      ctx.fillStyle = palette[ch] || "#fff";
+      ctx.fillRect(-8 * px + colIndex * px + offsetX,
+        -height + rowIndex * px + bobY, px + 0.6, px + 0.6);
+    });
+  });
+  // Traços de facção em pixel: orelha, barba, chifre, cauda, presas.
+  ctx.fillStyle = skin;
+  const u = px;
+  if (entity.factionId === "elf") { ctx.fillRect(-9*u,-height+3*u,2*u,u); ctx.fillRect(7*u,-height+3*u,2*u,u); }
+  if (entity.factionId === "dwarf") { ctx.fillStyle="#a85f32"; ctx.fillRect(-3*u,-height+5*u,6*u,4*u); }
+  if (entity.factionId === "draconian") { ctx.fillStyle="#e8dcc0"; ctx.fillRect(-6*u,-height-u,u,3*u); ctx.fillRect(5*u,-height-u,u,3*u); }
+  if (entity.factionId === "monkey" || entity.factionId === "draconian") {
+    ctx.fillStyle = entity.factionId === "monkey" ? "#8a6a4a" : "#7a4a8c";
+    ctx.fillRect(-10*u,-height+10*u,3*u,u); ctx.fillRect(-11*u,-height+8*u,u,3*u);
+  }
+  if (attack > 0.25) { // arco do golpe em pixels
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    for (let i = 0; i < 5; i++) ctx.fillRect((7 + i) * u, -height + (5 + i) * u, u, u);
+  }
+  ctx.restore();
+  return true;
+}
+
+
 function drawCharacter(entity, isEnemy = false) {
   const moving = entity.moving || (isEnemy && state.mode === "playing" && entity.windup <= 0);
   const bob = moving ? Math.abs(Math.sin(state.time * 11 + entity.x * 0.05)) * 3 : Math.sin(state.time * 2.4 + entity.x) * 1;
@@ -3097,22 +3159,8 @@ function drawCharacter(entity, isEnemy = false) {
   if (entity.hp <= 0) ctx.globalAlpha = 0.45;
   if (entity.hurtTimer > 0) ctx.globalAlpha = 0.72;
 
-  if (spriteSheet.complete && spriteSheet.naturalWidth > 0) {
-    const [col, row] = spriteCell(entity, isEnemy);
-    const cell = spriteSheet.naturalWidth / 4;
-    const height = r * (entity.type === "boss" ? 3.5 : entity.type === "wolf" ? 2.7 : 4.1) * scale;
-    const width = height;
-    const attackLean = entity.attackAnim > 0
-      ? Math.sin((0.24 - entity.attackAnim) / 0.24 * Math.PI) * 0.16 : 0;
-    ctx.save();
-    ctx.translate(entity.x, y + r * 0.92);
-    if (entity.rollTimer > 0) ctx.rotate((0.34 - entity.rollTimer) / 0.34 * Math.PI * 2);
-    ctx.rotate((dirX >= 0 ? 1 : -1) * attackLean + (moving ? Math.sin(state.time * 11 + entity.x * 0.05) * 0.035 : 0));
-    ctx.scale(dirX < -0.18 ? -1 : 1, 1); // vira pro lado do movimento/mira
-    if (entity.hurtTimer > 0) ctx.filter = "brightness(1.8) saturate(0.4)";
-    ctx.drawImage(spriteSheet, col * cell, row * cell, cell, cell,
-      -width / 2, -height, width, height);
-    ctx.restore();
+  if (drawPixelSprite(entity, isEnemy, r, scale, dirX, moving)) {
+    // pixel art nosso desenhado
   } else {
   ctx.save();
   ctx.translate(entity.x, y);
