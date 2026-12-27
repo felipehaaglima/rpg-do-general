@@ -1046,6 +1046,49 @@ function performBasicAttack(member, heavy = false, charge = 0) {
 }
 
 // ---------- skills e modo foco ----------
+function worldBounds() {
+  return state.scene === "region"
+    ? { x: 30, y: 30, w: REGION.w - 60, h: REGION.h - 60 }
+    : ARENA;
+}
+
+const HELP_SKILLS = new Set(["healArea", "blessing"]);
+
+function focusTargetInfo() {
+  if (!state.focus) return null;
+  const { x, y, skillId } = state.focus;
+  const skill = SKILLS[skillId];
+  if (HELP_SKILLS.has(skillId)) {
+    const ally = state.party
+      .filter((member) => Math.hypot(member.x - x, member.y - y) <= skill.radius + member.radius)
+      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+    return ally ? { kind: "ally", entity: ally } : null;
+  }
+  const enemy = aliveEnemies()
+    .filter((candidate) => Math.hypot(candidate.x - x, candidate.y - y) <= skill.radius + candidate.radius)
+    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+  return enemy ? { kind: "enemy", entity: enemy } : null;
+}
+
+// Magnetismo: perto de um alvo válido, a mira gruda nele.
+function snapFocus() {
+  if (!state.focus) return;
+  const skill = SKILLS[state.focus.skillId];
+  const pool = HELP_SKILLS.has(state.focus.skillId)
+    ? state.party.filter((member) => member.hp < member.maxHp || member.downed)
+    : aliveEnemies();
+  let best = null;
+  let bestDist = 110;
+  for (const entity of pool) {
+    const d = Math.hypot(entity.x - state.focus.x, entity.y - state.focus.y);
+    if (d < bestDist) { best = entity; bestDist = d; }
+  }
+  if (best) {
+    state.focus.x = best.x;
+    state.focus.y = best.y;
+  }
+}
+
 function tryUseSkill(memberIndex, skillIndex) {
   if (state.mode !== "playing" || state.focus) return;
   const member = state.party[memberIndex];
@@ -1066,13 +1109,18 @@ function tryUseSkill(memberIndex, skillIndex) {
   }
 
   if (skill.aimed) {
-    const target = nearestEnemy(member) || mainCharacter();
+    // Nasce no alvo certo: mob mais perto do conjurador; magia de ajuda
+    // nasce no companheiro mais machucado.
+    const target = HELP_SKILLS.has(skillId)
+      ? [...state.party].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]
+      : nearestEnemy(member) || mainCharacter();
+    const bounds = worldBounds();
     state.focus = {
       memberIndex,
       skillIndex,
       skillId,
-      x: clamp(target.x, ARENA.x, ARENA.x + ARENA.w),
-      y: clamp(target.y, ARENA.y, ARENA.y + ARENA.h),
+      x: clamp(target.x, bounds.x, bounds.x + bounds.w),
+      y: clamp(target.y, bounds.y, bounds.y + bounds.h),
     };
     document.getElementById("touch-confirm").classList.remove("hidden");
     toast(`Mirando ${skill.name} de ${member.name}. Ataque confirma, B/Esc cancela.`, 3.5);
@@ -1980,6 +2028,7 @@ canvas.addEventListener("mousemove", (event) => {
   if (state.focus) {
     state.focus.x = point.x + state.camera.x;
     state.focus.y = point.y + state.camera.y;
+    snapFocus();
   }
 });
 
@@ -2287,19 +2336,20 @@ function updatePlayer(dt) {
     keepInArena(main);
   }
 
-  // Mira: mouse no PC, analógico direito no controle, direção do movimento no touch.
-  if (gamepad && (Math.abs(gamepad.axes[2]) > 0.25 || Math.abs(gamepad.axes[3]) > 0.25)) {
-    main.facing = Math.atan2(gamepad.axes[3], gamepad.axes[2]);
-    if (state.focus) {
-      state.focus.x = clamp(state.focus.x + gamepad.axes[2] * 520 * dt, ARENA.x, ARENA.x + ARENA.w);
-      state.focus.y = clamp(state.focus.y + gamepad.axes[3] * 520 * dt, ARENA.y, ARENA.y + ARENA.h);
-    }
-  } else if (!document.body.classList.contains("touch")) {
-    main.facing = Math.atan2(input.mouse.y + state.camera.y - main.y, input.mouse.x + state.camera.x - main.x);
-  } else if (settings.autoAim && nearestEnemy(main, 460)) {
-    main.facing = angleTo(main, nearestEnemy(main, 460));
-  } else if (move.x || move.y) {
+  // Olhar: segue o movimento e, ao parar, mantém a última direção.
+  // Só o analógico direito (mira explícita) ou o modo foco mudam isso.
+  if (move.x || move.y) {
     main.facing = Math.atan2(move.y, move.x);
+  }
+  if (gamepad && (Math.abs(gamepad.axes[2]) > 0.25 || Math.abs(gamepad.axes[3]) > 0.25)) {
+    if (state.focus) {
+      const bounds = worldBounds();
+      state.focus.x = clamp(state.focus.x + gamepad.axes[2] * 560 * dt, bounds.x, bounds.x + bounds.w);
+      state.focus.y = clamp(state.focus.y + gamepad.axes[3] * 560 * dt, bounds.y, bounds.y + bounds.h);
+      snapFocus();
+    } else if (!move.x && !move.y) {
+      main.facing = Math.atan2(gamepad.axes[3], gamepad.axes[2]);
+    }
   }
 }
 
@@ -2393,8 +2443,9 @@ function setupTouch() {
     if (event.pointerType !== "touch") return;
     const point = canvasPoint(event);
     if (state.focus) {
-      state.focus.x = point.x;
-      state.focus.y = point.y;
+      state.focus.x = point.x + state.camera.x;
+      state.focus.y = point.y + state.camera.y;
+      snapFocus();
     }
   });
   canvas.addEventListener("pointermove", (event) => {
@@ -2402,6 +2453,7 @@ function setupTouch() {
     const point = canvasPoint(event);
     state.focus.x = point.x + state.camera.x;
     state.focus.y = point.y + state.camera.y;
+    snapFocus();
   });
 
   const actions = {
@@ -3085,8 +3137,12 @@ function drawZonesAndTelegraphs() {
   if (state.focus) {
     const skill = SKILLS[state.focus.skillId];
     const caster = state.party[state.focus.memberIndex];
-    ctx.strokeStyle = "#e8b84b";
-    ctx.fillStyle = "rgba(232,184,75,0.20)";
+    const targetInfo = focusTargetInfo();
+    const aimColor = targetInfo?.kind === "enemy" ? "#ff5d5d"
+      : targetInfo?.kind === "ally" ? "#69db7c" : "#e8b84b";
+    ctx.strokeStyle = aimColor;
+    ctx.fillStyle = targetInfo?.kind === "enemy" ? "rgba(255,93,93,0.28)"
+      : targetInfo?.kind === "ally" ? "rgba(105,219,124,0.28)" : "rgba(232,184,75,0.20)";
     ctx.lineWidth = 4;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
@@ -3094,7 +3150,7 @@ function drawZonesAndTelegraphs() {
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = "rgba(232,184,75,0.8)";
+    ctx.strokeStyle = aimColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(caster.x, caster.y);
@@ -3103,7 +3159,9 @@ function drawZonesAndTelegraphs() {
     ctx.font = "800 18px system-ui";
     ctx.textAlign = "center";
     ctx.fillStyle = "#fff";
-    ctx.fillText(`${skill.icon} ${skill.name} — ataque confirma`, state.focus.x, state.focus.y - skill.radius - 14);
+    const targetLabel = targetInfo
+      ? ` ${targetInfo.kind === "enemy" ? "🎯" : "💚"} ${targetInfo.entity.name}` : "";
+    ctx.fillText(`${skill.icon} ${skill.name}${targetLabel} — ataque confirma`, state.focus.x, state.focus.y - skill.radius - 14);
   }
 }
 
