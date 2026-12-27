@@ -38,6 +38,9 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -129,6 +132,57 @@ function banner(x,z,color,rot) {
 }
 banner(-13,-6,0x7a2e35,.7); banner(13,-6,0x315a9e,-.7);
 
+// Detalhe de cenário: grama instanciada, flores, cerca, ruínas e vagalumes
+{
+  const blade = new THREE.ConeGeometry(.055,.62,5);
+  const grassMesh = new THREE.InstancedMesh(blade, mat(0x477a3d,.95), 900);
+  const dummy = new THREE.Object3D();
+  let placed = 0;
+  for (let i=0;i<1600 && placed<900;i++) {
+    const a = Math.random()*Math.PI*2, r = 17.4 + Math.random()*24;
+    dummy.position.set(Math.cos(a)*r, .28, Math.sin(a)*r);
+    dummy.rotation.set((Math.random()-.5)*.35, Math.random()*3, (Math.random()-.5)*.35);
+    dummy.scale.setScalar(.7+Math.random()*1.15);
+    dummy.updateMatrix(); grassMesh.setMatrixAt(placed++, dummy.matrix);
+  }
+  grassMesh.castShadow = false; scene.add(grassMesh);
+  const flower = new THREE.InstancedMesh(new THREE.SphereGeometry(.09,7,6), mat(0xd98cb3,.7), 130);
+  for (let i=0;i<130;i++) {
+    const a=Math.random()*Math.PI*2, r=17.6+Math.random()*20;
+    dummy.position.set(Math.cos(a)*r,.34,Math.sin(a)*r);
+    dummy.rotation.set(0,0,0); dummy.scale.setScalar(.8+Math.random());
+    dummy.updateMatrix(); flower.setMatrixAt(i,dummy.matrix);
+  }
+  scene.add(flower);
+  // cerca de madeira em volta da arena
+  for (let i=0;i<40;i++) {
+    const a=i/40*Math.PI*2;
+    if (Math.abs(Math.sin(a))<.16 && Math.cos(a)>0) continue;
+    const post = mesh(new THREE.CylinderGeometry(.11,.14,1.25,7), 0x5a4230,
+      Math.cos(a)*17.7,.62,Math.sin(a)*17.7);
+    post.rotation.z = Math.sin(i*7)*.05; scene.add(post);
+    const cap = mesh(new THREE.ConeGeometry(.18,.3,7), 0x3d2c1c,
+      Math.cos(a)*17.7,1.38,Math.sin(a)*17.7);
+    scene.add(cap);
+  }
+  // pilares de ruína
+  for (const [x,z,h,tilt] of [[-19,-13,5.2,.04],[19,-14,3.6,-.07],[-21,7,2.7,.1],[21,8,4.4,-.03]]) {
+    const pillar = mesh(new THREE.CylinderGeometry(.85,1.0,h,10), 0x8b96a8, x,h/2,z,.95);
+    pillar.rotation.z = tilt; scene.add(pillar);
+    scene.add(mesh(new THREE.BoxGeometry(2.3,.55,2.3), 0x6d7889, x,h+.25,z));
+    scene.add(mesh(new THREE.BoxGeometry(2.5,.5,2.5), 0x6d7889, x,.25,z));
+    const vine = mesh(new THREE.TorusGeometry(.92,.09,6,18), 0x3f7a3a, x,h*.62,z);
+    vine.rotation.x = Math.PI/2.25; scene.add(vine);
+  }
+  // vagalumes / poeira mágica
+  const n=180, pos=new Float32Array(n*3);
+  for (let i=0;i<n;i++) pos.set([(Math.random()-.5)*52, .5+Math.random()*5, (Math.random()-.5)*52], i*3);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos,3));
+  const motes=new THREE.Points(geo,new THREE.PointsMaterial({color:0xffe6a3,size:.13,transparent:true,opacity:.75}));
+  motes.name="motes"; scene.add(motes);
+}
+
 // Personagem 3D low-poly com membros animáveis
 function makeCharacter({ cloth, skin=0xe8b48c, kind="knight", scale=1 }) {
   const g = new THREE.Group();
@@ -214,6 +268,28 @@ function makeCharacter({ cloth, skin=0xe8b48c, kind="knight", scale=1 }) {
     axe.add(mesh(new THREE.CylinderGeometry(.07,.08,1.9,7), 0x46301d, 0,.55,0));
     axe.add(mesh(new THREE.BoxGeometry(.16,.95,.72), 0xaeb9c9, .3,1.25,0,.4,.5));
     hand.add(axe);
+  }
+  // acabamento: ombreiras, saiote de placas, luvas, botas, rosto
+  for (const side of [-1,1]) {
+    const pad = mesh(new THREE.SphereGeometry(.34,9,7), kind==="knight"||kind==="boss"?0xc7d2e2:cloth,
+      side*.62,2.08,0,.5,.35);
+    pad.scale.y=.72; body.add(pad);
+    const trim = mesh(new THREE.TorusGeometry(.3,.045,6,16), 0xe8b84b, side*.62,2.02,0);
+    trim.rotation.x=Math.PI/2; body.add(trim);
+    const plate = mesh(new THREE.BoxGeometry(.34,.52,.08),
+      kind==="knight"?0x8b96a8:cloth, side*.27,.82,.3);
+    plate.rotation.x=.18; body.add(plate);
+  }
+  body.add(mesh(new THREE.BoxGeometry(.16,.12,.08), 0xe8b84b, 0,1.86,.34));
+  head.add(mesh(new THREE.ConeGeometry(.09,.24,6), skin, 0,-.05,.43)).children;
+  head.children.at(-1).rotation.x = Math.PI/2;
+  for (const side of [-1,1]) {
+    const brow = mesh(new THREE.BoxGeometry(.2,.05,.04), 0x2c2118, side*.16,.17,.4);
+    brow.rotation.z = -side*.25; head.add(brow);
+  }
+  if (kind==="mage" || kind==="healer") {
+    const beard = mesh(new THREE.ConeGeometry(.3,.85,8), kind==="mage"?0xd8dee8:0x8a6a4a, 0,-.48,.24);
+    beard.rotation.x=.22; head.add(beard);
   }
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(.62,24),
     new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:.32 }));
@@ -408,6 +484,8 @@ function frame() {
   attackTimer = Math.max(0, attackTimer-dt);
   skillCd = skillCd.map(v=>Math.max(0,v-dt));
   if (performance.now()>logUntil) logEl.textContent = "";
+  const motes = scene.getObjectByName("motes");
+  if (motes) { motes.rotation.y = t*.018; motes.position.y = Math.sin(t*.7)*.25; }
   for (const f of flames) { f.scale.y = 1+Math.sin(t*13+f.position.x)*.18; f.rotation.z = Math.sin(t*9)*.12; }
 
   const pad = pollPad();
