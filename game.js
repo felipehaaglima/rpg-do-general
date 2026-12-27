@@ -3159,7 +3159,7 @@ function drawCharacter(entity, isEnemy = false) {
   if (entity.hp <= 0) ctx.globalAlpha = 0.45;
   if (entity.hurtTimer > 0) ctx.globalAlpha = 0.72;
 
-  if (drawPixelSprite(entity, isEnemy, r, scale, dirX, moving)) {
+  if (window.drawDetailedSprite?.(ctx, entity, isEnemy, r, scale, dirX, moving)) {
     // pixel art nosso desenhado
   } else {
   ctx.save();
