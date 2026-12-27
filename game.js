@@ -374,6 +374,7 @@ function nearestEnemy(from, maxDistance = Infinity) {
   let best = null;
   let bestDistance = maxDistance;
   for (const enemy of aliveEnemies()) {
+    if (state.scene === "region" && !enemy.aggro && maxDistance !== Infinity) continue;
     const d = dist(from, enemy);
     if (d < bestDistance) {
       best = enemy;
@@ -727,6 +728,12 @@ function createEnemy(type, x, y) {
     name: base.name,
     x,
     y,
+    homeX: x,
+    homeY: y,
+    aggro: false,
+    aggroRange: type === "wolf" ? 340 : type === "goblinArcher" || type === "shaman" ? 380 : 300,
+    wanderAngle: rand(0, Math.PI * 2),
+    wanderTimer: rand(1, 3),
     z: 0,
     radius: base.radius,
     hp: Math.round(base.hp * scale),
@@ -832,6 +839,7 @@ function playTone(freq, seconds = 0.08, type = "triangle", volume = 0.05) {
 // ---------- dano, cura e ataques básicos ----------
 function damageEnemy(enemy, amount, source = null, options = {}) {
   if (enemy.hp <= 0) return;
+  enemy.aggro = true;
   const marked = state.time < enemy.markedUntil;
   let multiplier = marked ? 1.6 : 1;
   let critical = false;
@@ -1162,6 +1170,7 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   if (skillId === "taunt") {
     member.shield += 55;
     for (const enemy of aliveEnemies()) {
+      enemy.aggro = true;
       enemy.tauntedBy = member;
       enemy.tauntUntil = state.time + 4;
     }
@@ -1749,8 +1758,33 @@ function updateEnemies(dt) {
     if (state.time < enemy.stunUntil) continue;
     const target = enemyTarget(enemy);
     if (!target) continue;
-    enemy.facing = angleTo(enemy, target);
     const distance = dist(enemy, target);
+
+    if (state.scene === "region" && enemy.type !== "boss") {
+      if (!enemy.aggro && distance <= enemy.aggroRange) {
+        enemy.aggro = true;
+        addFloater(enemy.x, enemy.y - enemy.radius - 44, "❗", "#ff7b7b", 22);
+      }
+      // Perdeu o trio de vista: desaggra e volta pra casa.
+      if (enemy.aggro && distance > 720) enemy.aggro = false;
+      if (!enemy.aggro) {
+        enemy.wanderTimer -= dt;
+        if (enemy.wanderTimer <= 0) {
+          enemy.wanderTimer = rand(1.4, 3.2);
+          enemy.wanderAngle = rand(0, Math.PI * 2);
+        }
+        const homeDist = Math.hypot(enemy.homeX - enemy.x, enemy.homeY - enemy.y);
+        const dir = homeDist > 130
+          ? normalize(enemy.homeX - enemy.x, enemy.homeY - enemy.y)
+          : { x: Math.cos(enemy.wanderAngle), y: Math.sin(enemy.wanderAngle) };
+        enemy.x += dir.x * enemy.speed * 0.28 * dt;
+        enemy.y += dir.y * enemy.speed * 0.28 * dt;
+        enemy.facing = Math.atan2(dir.y, dir.x);
+        keepInArena(enemy);
+        continue;
+      }
+    }
+    enemy.facing = angleTo(enemy, target);
 
     if (enemy.type === "boss") {
       updateBoss(enemy, target, distance, dt);
