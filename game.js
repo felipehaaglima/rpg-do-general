@@ -288,9 +288,10 @@ function unlockAchievement(id, label) {
 }
 
 const CONTRACTS = {
-  1: { label: "Fácil", reward: 90, xp: 60, scale: 1 },
-  2: { label: "Médio", reward: 150, xp: 100, scale: 1.45 },
-  3: { label: "Difícil", reward: 240, xp: 160, scale: 2 },
+  // O antigo Difícil virou o novo Fácil: soulslike não perdoa.
+  1: { label: "Fácil", reward: 160, xp: 100, scale: 2 },
+  2: { label: "Médio", reward: 270, xp: 175, scale: 2.9 },
+  3: { label: "Difícil", reward: 430, xp: 270, scale: 4.1 },
 };
 
 const npc = {
@@ -725,7 +726,10 @@ function createEnemy(type, x, y) {
     boss: { name: CONFIG.bossName, hp: 760, speed: 76, radius: 48, damage: 34, range: 92, color: "#d95d5d", icon: "👹" },
   }[type];
 
-  const scale = CONTRACTS[state.contractTier]?.scale || 1;
+  // Cada contrato vencido deixa o mundo mais perigoso; cada onda aperta mais.
+  const stageScale = 1 + state.contractsWon * 0.10
+    + (state.scene === "arena" ? Math.max(0, state.wave - 1) * 0.12 : 0);
+  const scale = (CONTRACTS[state.contractTier]?.scale || 1) * stageScale;
   return {
     id: `enemy-${Math.random().toString(36).slice(2)}`,
     type,
@@ -735,14 +739,14 @@ function createEnemy(type, x, y) {
     homeX: x,
     homeY: y,
     aggro: false,
-    aggroRange: type === "wolf" ? 340 : type === "goblinArcher" || type === "shaman" ? 380 : 300,
+    aggroRange: Math.round((type === "wolf" ? 340 : type === "goblinArcher" || type === "shaman" ? 380 : 300) * Math.min(1.4, 1 + state.contractsWon * 0.03)),
     wanderAngle: rand(0, Math.PI * 2),
     wanderTimer: rand(1, 3),
     z: 0,
     radius: base.radius,
     hp: Math.round(base.hp * scale),
     maxHp: Math.round(base.hp * scale),
-    speed: base.speed,
+    speed: Math.round(base.speed * Math.min(1.55, 1 + (scale - 1) * 0.10)),
     damage: Math.round(base.damage * (1 + (scale - 1) * 0.6)),
     range: base.range,
     color: base.color,
@@ -3784,7 +3788,7 @@ function drawHud() {
     ctx.lineWidth = 5;
     const objective = state.party.length < 3
       ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : currentInputKind() === "gamepad" ? "➡️" : inputLabel("interact")} perto deles`
-      : `Trio pronto: portão ao norte → estrada → arena (${CONTRACTS[state.contractTier].label})`;
+      : `Trio pronto: arena ${CONTRACTS[state.contractTier].label} · ameaça +${state.contractsWon * 10}%`;
     ctx.strokeText(objective, W / 2, 112);
     ctx.fillText(objective, W / 2, 112);
   }
