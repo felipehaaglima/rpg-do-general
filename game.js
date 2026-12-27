@@ -237,6 +237,8 @@ const state = {
   messageUntil: 0,
   shake: 0,
   paused: false,
+  pauseIndex: 0,
+  menuFocusIndex: 0,
   formationFacing: -Math.PI / 2, // direção da formação, gira devagar (IA calma)
   effects: [], // anéis/arcos que mostram o que cada poder fez
   hitstop: 0,
@@ -254,8 +256,6 @@ const state = {
   camera: { x: 0, y: 0 },
   dying: [],
   mainTargetId: null,
-  autoCompanionSkills: false,
-  autoSkillTimer: 0,
   mapOpen: false,
 };
 
@@ -1497,54 +1497,6 @@ function companionAnchor(member, index) {
   };
 }
 
-function toggleAutoCompanionSkills() {
-  state.autoCompanionSkills = !state.autoCompanionSkills;
-  toast(state.autoCompanionSkills
-    ? "🤖 Magias dos companheiros: AUTO — eles decidem, tu ainda podes disparar com LB/LT."
-    : "✋ Magias dos companheiros: MANUAL — só quando tu comandares com LB/LT.");
-  playTone(state.autoCompanionSkills ? 740 : 440, 0.12, "sine", 0.04);
-}
-
-// Modo auto: companheiro decide a magia, respeitando cooldown e mana.
-// O jogador continua podendo disparar na mão a qualquer momento.
-function updateAutoCompanionSkills(dt) {
-  if (!state.autoCompanionSkills || state.mode !== "playing" || state.focus) return;
-  state.autoSkillTimer -= dt;
-  if (state.autoSkillTimer > 0) return;
-  state.autoSkillTimer = 0.45;
-
-  state.party.slice(1).forEach((member, companionIndex) => {
-    const memberIndex = companionIndex + 1;
-    if (member.hp <= 0) return;
-    const target = classTarget(member);
-    const hurtAlly = [...state.party].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-    const cluster = target
-      ? aliveEnemies().filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 150).length
-      : 0;
-
-    CLASSES[member.classId].skills.forEach((skillId, skillIndex) => {
-      const skill = SKILLS[skillId];
-      if (member.skillCooldowns[skillIndex] > 0 || member.mana < skill.mana) return;
-      let shouldCast = false;
-      let tx = member.x;
-      let ty = member.y;
-      if (HELP_SKILLS.has(skillId)) {
-        shouldCast = hurtAlly.hp / hurtAlly.maxHp < 0.62 || hurtAlly.downed;
-        tx = hurtAlly.x; ty = hurtAlly.y;
-      } else if (skillIndex === 0) {
-        shouldCast = Boolean(target) && dist(member, target) < 460;
-        if (target) { tx = target.x; ty = target.y; }
-      } else {
-        // Skill grande: guarda pra grupo, boss ou alvo colado no melee.
-        shouldCast = Boolean(target) && (cluster >= 2 || target.type === "boss"
-          || dist(member, target) < 150);
-        if (target) { tx = target.x; ty = target.y; }
-      }
-      if (shouldCast) castSkill(memberIndex, skillIndex, tx, ty);
-    });
-  });
-}
-
 
 function updateCompanions(dt) {
   const main = mainCharacter();
@@ -1566,8 +1518,26 @@ function updateCompanions(dt) {
     let desired = { x: anchor.x - member.x, y: anchor.y - member.y };
     const anchorDistance = Math.hypot(desired.x, desired.y);
 
-    // Sai de área vermelha: a IA não pode ser suicida.
+    // Sai de área vermelha rolando ou pulando: a IA não pode ser suicida.
     const danger = state.telegraphs.find((t) => Math.hypot(member.x - t.x, member.y - t.y) < t.radius + 18);
+    member.dodgeTimer = Math.max(0, (member.dodgeTimer || 0) - dt);
+    const windingEnemy = aliveEnemies().find((e) => e.windup > 0.12 && dist(member, e) < e.range + 46);
+    if ((danger || windingEnemy) && member.dodgeTimer <= 0 && member.z <= 0) {
+      member.dodgeTimer = rand(1.1, 1.9);
+      const threat = danger || windingEnemy;
+      const away = normalize(member.x - threat.x, member.y - threat.y);
+      const deepInside = danger && Math.hypot(member.x - danger.x, member.y - danger.y) < danger.radius * 0.55;
+      if (deepInside || member.classId === "rogue" || member.classId === "mage") {
+        member.vz = 620; // pula por cima do golpe de chão
+        addFloater(member.x, member.y - 58, "⬆️ pulou!", "#bfe3ff", 13);
+      } else {
+        member.rollTimer = 0.34; // rola pra fora, intocável no rolamento
+        member.vx = away.x * 430;
+        member.vy = away.y * 430;
+        addFloater(member.x, member.y - 58, "🌀 rolou!", "#bfe3ff", 13);
+      }
+      burst(member.x, member.y + 16, "#d8d3c3", 10, 130);
+    }
     if (danger) {
       const away = normalize(member.x - danger.x, member.y - danger.y);
       desired = { x: away.x * 220, y: away.y * 220 };
@@ -2250,11 +2220,20 @@ window.addEventListener("keydown", (event) => {
 
   if (key === "p" || key === "escape") {
     if (state.focus) cancelFocus();
-    else state.paused = !state.paused;
+    else if (!document.getElementById("settings").classList.contains("hidden")) closeSettings();
+    else { state.paused = !state.paused; state.pauseIndex = 0; }
+    return;
+  }
+  if (uiOpen()) {
+    if (state.paused && state.mode !== "menu") {
+      if (key === "arrowup" || key === "w") state.pauseIndex = (state.pauseIndex + 2) % 3;
+      if (key === "arrowdown" || key === "s") state.pauseIndex = (state.pauseIndex + 1) % 3;
+      if (key === "enter" || key === " ") pauseOption();
+    }
+    return;
   }
   if (key === "r") usePotion();
   if (key === "t") useManaPotion();
-  if (key === "g") toggleAutoCompanionSkills();
   if (key === "m") state.mapOpen = !state.mapOpen;
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
   if (key === keys.interact) interact();
@@ -2557,6 +2536,68 @@ function updatePlayer(dt) {
 }
 
 // Controle: mapeamento definido no menu ⚙️ (padrão Xbox: A0 B1 X2 Y3 LB4 RB5 LT6 RT7).
+// Menus navegáveis no controle: D-pad/analógico move, A confirma, B volta.
+// Enquanto menu/pause/settings estão abertos, comando nenhum vaza pro jogo.
+function uiOpen() {
+  return state.mode === "menu" || state.paused
+    || !document.getElementById("settings").classList.contains("hidden")
+    || !document.getElementById("death").classList.contains("hidden");
+}
+
+function visibleUiButtons() {
+  const roots = ["settings", "death", "menu"]
+    .map((id) => document.getElementById(id))
+    .filter((el) => el && !el.classList.contains("hidden"));
+  const buttons = [];
+  for (const root of roots) {
+    root.querySelectorAll("button, select, input").forEach((el) => {
+      if (!el.classList.contains("hidden") && el.offsetParent !== null) buttons.push(el);
+    });
+  }
+  return buttons;
+}
+
+function moveUiFocus(delta) {
+  const buttons = visibleUiButtons();
+  if (!buttons.length) return;
+  state.menuFocusIndex = (state.menuFocusIndex + delta + buttons.length) % buttons.length;
+  buttons[state.menuFocusIndex].focus();
+}
+
+function confirmUiFocus() {
+  const buttons = visibleUiButtons();
+  const el = buttons[state.menuFocusIndex] || buttons[0];
+  if (!el) return;
+  if (el.tagName === "SELECT") {
+    el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+    el.dispatchEvent(new Event("change"));
+  } else if (el.type === "checkbox") {
+    el.checked = !el.checked;
+    el.dispatchEvent(new Event("change"));
+  } else if (el.type === "range") {
+    el.value = Number(el.value) + Number(el.step || 1);
+    el.dispatchEvent(new Event("input"));
+  } else el.click();
+}
+
+function closeSettings() {
+  document.getElementById("settings").classList.add("hidden");
+  capturing = null;
+  if (state.mode !== "menu") state.paused = false;
+}
+
+function pauseOption() {
+  if (state.pauseIndex === 0) state.paused = false;
+  else if (state.pauseIndex === 1) {
+    syncSettingsUi();
+    document.getElementById("settings").classList.remove("hidden");
+  } else {
+    saveGame();
+    location.reload();
+  }
+}
+
+
 function pollGamepad() {
   const gamepad = navigator.getGamepads?.()[0];
   if (!gamepad) return;
@@ -2579,13 +2620,39 @@ function pollGamepad() {
     return;
   }
 
-  if (state.mode === "menu" && justPressed(pad.jump)) startGame("knight");
+  const settingsOpen = !document.getElementById("settings").classList.contains("hidden");
+  if (justPressed(9) && state.mode !== "menu" && !settingsOpen) { // Start: pause
+    state.paused = !state.paused;
+    state.pauseIndex = 0;
+    input.gamepadPrevious = pressed;
+    return;
+  }
+  if (uiOpen()) {
+    const stickY = gamepad.axes[1] || 0;
+    const stickX = gamepad.axes[0] || 0;
+    if (state.paused && !settingsOpen && state.mode !== "menu") {
+      if (justPressed(12) || (stickY < -0.6 && !input.stickUp)) state.pauseIndex = (state.pauseIndex + 2) % 3;
+      if (justPressed(13) || (stickY > 0.6 && !input.stickDown)) state.pauseIndex = (state.pauseIndex + 1) % 3;
+      if (justPressed(pad.jump)) pauseOption();
+      if (justPressed(pad.roll)) state.paused = false;
+    } else {
+      if (justPressed(12) || justPressed(14) || (stickY < -0.6 && !input.stickUp) || (stickX < -0.6 && !input.stickLeft)) moveUiFocus(-1);
+      if (justPressed(13) || justPressed(15) || (stickY > 0.6 && !input.stickDown) || (stickX > 0.6 && !input.stickRight)) moveUiFocus(1);
+      if (justPressed(pad.jump)) confirmUiFocus();
+      if (justPressed(pad.roll) && settingsOpen) closeSettings();
+    }
+    input.stickUp = stickY < -0.6;
+    input.stickDown = stickY > 0.6;
+    input.stickLeft = stickX < -0.6;
+    input.stickRight = stickX > 0.6;
+    input.gamepadPrevious = pressed;
+    return; // comando de menu não vaza pro jogo
+  }
   if (state.mode === "prep" && justPressed(pad.jump)) spawnWave(state.wave + 1);
 
   if (justPressed(12)) usePotion(); // D-pad cima: frasco de vida
   if (justPressed(13)) useManaPotion(); // D-pad baixo: frasco de mana
   if (justPressed(15)) interact(); // D-pad direita: interagir (X fica só magia)
-  if (justPressed(14)) toggleAutoCompanionSkills(); // D-pad esquerda: auto/manual
   if (justPressed(8)) state.mapOpen = !state.mapOpen; // Select
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
@@ -3678,8 +3745,6 @@ function drawHud() {
   drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
-  ctx.fillStyle = state.autoCompanionSkills ? "#8ee6a0" : "#b9b4a7";
-  ctx.fillText(state.autoCompanionSkills ? "🤖 magias AUTO (⬅️)" : "✋ magias manual (⬅️)", W - 20, 82);
 
   // Só os dois poderes do general, no ladinho direito.
   // Somem ao dar foco num companheiro (LB/LT segurado ou mira de skill dele).
@@ -3751,13 +3816,26 @@ function drawHud() {
     ctx.fillText("Aperte R para recarregar e testar outra classe.", W / 2, H / 2 + 30);
   }
 
-  if (state.paused) {
-    ctx.fillStyle = "rgba(8,10,16,0.62)";
+  if (state.paused && document.getElementById("settings").classList.contains("hidden")) {
+    ctx.fillStyle = "rgba(8,10,16,0.68)";
     ctx.fillRect(0, 0, W, H);
     ctx.textAlign = "center";
     ctx.font = "900 44px system-ui";
     ctx.fillStyle = "#fff";
-    ctx.fillText("PAUSADO", W / 2, H / 2);
+    ctx.fillText("⏸️ PAUSADO", W / 2, H / 2 - 92);
+    ["▶ Continuar", "⚙️ Controles", "🏠 Menu principal"].forEach((label, i) => {
+      const y = H / 2 - 36 + i * 56;
+      const selected = i === state.pauseIndex;
+      ctx.fillStyle = selected ? "rgba(232,184,75,0.92)" : "rgba(20,28,44,0.9)";
+      roundRect(W / 2 - 170, y - 34, 340, 48, 16);
+      ctx.fill();
+      ctx.font = "900 21px system-ui";
+      ctx.fillStyle = selected ? "#241a05" : "#fff";
+      ctx.fillText(label, W / 2, y);
+    });
+    ctx.font = "700 14px system-ui";
+    ctx.fillStyle = "#d8d3c3";
+    ctx.fillText("D-pad/analógico escolhe · A confirma · B/Start volta", W / 2, H / 2 + 142);
   }
 }
 
@@ -3872,7 +3950,6 @@ function frame(timestamp) {
     // Segurando LB/LT, o general também entra no slowmo.
     updatePlayer(selectedCompanionIndex() !== 0 ? dt : realDt);
     updateCompanions(dt);
-    updateAutoCompanionSkills(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
     updateZones(dt);

@@ -385,3 +385,8 @@ body.touch #stage {
   #joystick { width: 104px; height: 104px; left: 14px; bottom: 16px; }
   .faction-grid { grid-template-columns: repeat(3, 1fr); }
 }
+
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 3px solid #e8b84b;
+  outline-offset: 2px;
+}
