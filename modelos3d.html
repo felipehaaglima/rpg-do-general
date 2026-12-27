@@ -8,12 +8,16 @@
  html,body{margin:0;height:100%;overflow:hidden;background:#0b0f16;font-family:system-ui,sans-serif;color:#fff}
  #hud{position:fixed;left:14px;top:12px;z-index:5;text-shadow:0 2px 8px #000;pointer-events:none}
  #hud b{color:#e8b84b;font-size:19px}#hud div{font-size:13px;margin-top:3px;opacity:.94}
- #models{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:6;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw}
- #models button,#actions button{background:rgba(20,28,44,.9);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:10px 15px;font-weight:800;font-size:15px}
- #models button.active{border-color:#e8b84b;color:#e8b84b}
- #actions{position:fixed;right:14px;bottom:76px;z-index:6;display:grid;gap:8px}
+ #picker{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:7;width:min(680px,96vw);background:rgba(13,20,33,.94);border:1px solid rgba(232,184,75,.55);border-radius:18px;padding:10px;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+ #cats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+ #cats button,#actions button{background:rgba(20,28,44,.9);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:8px 13px;font-weight:800;font-size:14px}
+ #cats button.active{border-color:#e8b84b;color:#e8b84b}
+ #search{width:100%;box-sizing:border-box;background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:11px 13px;font-size:16px;margin-bottom:8px}
+ #models{width:100%;box-sizing:border-box;background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:8px;font-size:16px}
+ #models option{padding:7px}
+ #actions{position:fixed;right:14px;bottom:230px;z-index:6;display:grid;gap:8px}
  #back{position:fixed;right:14px;top:12px;z-index:6;background:rgba(20,28,44,.9);color:#fff;border:1px solid #e8b84b;border-radius:999px;padding:9px 14px;text-decoration:none;font-weight:800}
- #stick{position:fixed;left:22px;bottom:76px;width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);z-index:6;touch-action:none}
+ #stick{position:fixed;left:22px;bottom:230px;width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);z-index:6;touch-action:none}
  #knob{position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(232,184,75,.9)}
  @media(hover:hover) and (pointer:fine){#stick{display:none}}
 </style>
@@ -24,7 +28,11 @@
 <div>Tu controlas: WASD/analógico move · Shift corre · J ataca · Espaço pula · K apanha/morre</div>
 <div id="status">Carregando lobo…</div></div>
 <a id="back" href="./arena3d.html">← arena 3D</a>
-<div id="models"></div>
+<div id="picker">
+ <div id="cats"></div>
+ <input id="search" type="search" placeholder="🔎 Pesquisar modelo… ex.: lobo, knight, trex">
+ <select id="models" size="6" aria-label="Escolher modelo 3D"></select>
+</div>
 <div id="actions"><button id="btn-atk">⚔️ Atacar</button><button id="btn-jump">⬆️ Pular</button><button id="btn-die">💀 Morrer</button></div>
 <div id="stick"><div id="knob"></div></div>
 <script type="module">
@@ -32,10 +40,61 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const MODELS = [
- ["Wolf","🐺 Lobo"],["Fox","🦊 Raposa"],["Deer","🦌 Veado"],["Horse","🐴 Cavalo"],
- ["Bull","🐂 Touro"],["Cow","🐄 Vaca"],["Donkey","🫏 Burro"],["Alpaca","🦙 Alpaca"]
+ // Heróis
+ ["single_knight_pack/KnightCharacter","⚔️ Knight (cavaleiro)","Heróis"],
+ ["modular_men/Adventurer","🧭 Aventureiro","Heróis"],
+ ["modular_women/Adventurer","🧭 Aventureira","Heróis"],
+ ["modular_women/Medieval","🏰 Medieval","Heróis"],
+ ["modular_women/Witch","🧙 Bruxa","Heróis"],
+ ["modular_men/King","👑 Rei","Heróis"],
+ ["modular_women/Soldier","🪖 Soldada","Heróis"],
+ ["modular_men/Swat","🛡️ SWAT","Heróis"],
+ ["modular_men/Farmer","🌾 Fazendeiro","Heróis"],
+ ["modular_men/Casual","👕 Casual (homem)","Heróis"],
+ ["modular_men/Casual2","👕 Casual 2 (homem)","Heróis"],
+ ["modular_women/Casual","👕 Casual (mulher)","Heróis"],
+ ["modular_men/Punk","🎸 Punk (homem)","Heróis"],
+ ["modular_women/Punk","🎸 Punk (mulher)","Heróis"],
+ ["modular_men/Beach","🏖️ Praia","Heróis"],
+ ["modular_men/Suit","🤵 Terno (homem)","Heróis"],
+ ["modular_women/Suit","🤵 Terno (mulher)","Heróis"],
+ ["modular_women/Formal","👗 Formal","Heróis"],
+ ["modular_men/Worker","🔨 Operário","Heróis"],
+ ["modular_women/Worker","🔨 Operária","Heróis"],
+ ["modular_men/Spacesuit","🚀 Astronauta","Heróis"],
+ ["modular_women/SciFi","🛸 Sci-fi","Heróis"],
+ // Mobs
+ ["animals_pack/Wolf","🐺 Lobo","Mobs"],
+ ["animals_pack/Fox","🦊 Raposa","Mobs"],
+ ["animals_pack/Husky","🐺 Husky","Mobs"],
+ ["animals_pack/ShibaInu","🐕 Shiba","Mobs"],
+ ["easy_enemies_pack/Spider","🕷️ Aranha","Mobs"],
+ ["easy_enemies_pack/Snake","🐍 Cobra","Mobs"],
+ ["easy_enemies_pack/Snake_angry","🐍 Cobra brava","Mobs"],
+ ["easy_enemies_pack/Rat","🐀 Rato","Mobs"],
+ ["easy_enemies_pack/Frog","🐸 Sapo","Mobs"],
+ ["easy_enemies_pack/Wasp","🐝 Vespa","Mobs"],
+ ["animals_pack/Deer","🦌 Veado","Mobs"],
+ ["animals_pack/Stag","🦌 Cervo","Mobs"],
+ ["animals_pack/Bull","🐂 Touro","Mobs"],
+ ["animals_pack/Horse","🐴 Cavalo","Mobs"],
+ ["animals_pack/Horse_White","🐴 Cavalo branco","Mobs"],
+ ["animals_pack/Cow","🐄 Vaca","Mobs"],
+ ["animals_pack/Donkey","🫏 Burro","Mobs"],
+ ["animals_pack/Alpaca","🦙 Alpaca","Mobs"],
+ // Bosses
+ ["dinosaurs_pack/Trex","🦖 T-Rex (boss)","Bosses"],
+ ["dinosaurs_pack/Velociraptor","🦖 Velociraptor (boss)","Bosses"],
+ ["dinosaurs_pack/Triceratops","🦕 Triceratops (boss)","Bosses"],
+ ["dinosaurs_pack/Stegosaurus","🦕 Estegossauro (boss)","Bosses"],
+ ["dinosaurs_pack/Apatosaurus","🦕 Apatossauro (boss)","Bosses"],
+ ["dinosaurs_pack/Parasaurolophus","🦕 Parassaurolofo (boss)","Bosses"],
+ ["mech_pack/George","🤖 Mech George (boss)","Bosses"],
+ ["mech_pack/Leela","🤖 Mech Leela (boss)","Bosses"],
+ ["mech_pack/Mike","🤖 Mech Mike (boss)","Bosses"],
+ ["mech_pack/Stan","🤖 Mech Stan (boss)","Bosses"],
 ];
-const BASE = "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/animals_pack/";
+const BASE = "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/";
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -95,9 +154,7 @@ function play(names,once=false){
  current=name;
  if(once)busyUntil=performance.now()+a.getClip().duration*1000;
 }
-function loadModel(file,label,btn){
- document.querySelectorAll("#models button").forEach(b=>b.classList.remove("active"));
- btn.classList.add("active");
+function loadModel(file,label){
  status.textContent=`Carregando ${label}…`;
  new GLTFLoader().load(BASE+file+".glb",gltf=>{
   while(player.children.length)player.remove(player.children[0]);
@@ -118,11 +175,42 @@ function loadModel(file,label,btn){
  },undefined,()=>{status.textContent=`Não carregou ${label}. Tenta outro.`;});
 }
 const modelsEl=document.getElementById("models");
-for(const [file,label] of MODELS){
- const b=document.createElement("button");b.textContent=label;
- b.onclick=()=>loadModel(file,label,b);modelsEl.appendChild(b);
- if(file==="Wolf")loadModel(file,label,b);
+const catsEl=document.getElementById("cats");
+const searchEl=document.getElementById("search");
+let activeCat="Todos";
+function renderOptions(){
+ const q=searchEl.value.trim().toLowerCase();
+ modelsEl.innerHTML="";
+ let first=null;
+ for(const [file,label,cat] of MODELS){
+  if(activeCat!=="Todos"&&cat!==activeCat)continue;
+  if(q&&!(label+" "+file+" "+cat).toLowerCase().includes(q))continue;
+  const o=document.createElement("option");
+  o.value=file;o.textContent=`${label} · ${cat}`;
+  o.dataset.label=label;
+  modelsEl.appendChild(o);
+  if(!first)first=o;
+ }
+ if(first)modelsEl.value=first.value;
 }
+for(const cat of ["Todos","Heróis","Mobs","Bosses"]){
+ const b=document.createElement("button");b.textContent=cat;
+ if(cat==="Todos")b.classList.add("active");
+ b.onclick=()=>{
+  activeCat=cat;
+  catsEl.querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));
+  renderOptions();
+ };
+ catsEl.appendChild(b);
+}
+searchEl.addEventListener("input",renderOptions);
+modelsEl.addEventListener("change",()=>{
+ const o=modelsEl.selectedOptions[0];
+ if(o)loadModel(o.value,o.dataset.label);
+});
+renderOptions();
+modelsEl.value="animals_pack/Wolf";
+loadModel("animals_pack/Wolf","🐺 Lobo");
 
 const keys=new Set();let touch={x:0,y:0};
 function attack(){if(!dead)play(["Attack"],true);}
