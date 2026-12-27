@@ -428,7 +428,7 @@ function makeModelWolf() {
   return { group, body:model, head:model, arms:{}, legs:{}, ring:null, kind:"wolf", mixer, setAnim };
 }
 new GLTFLoader().load(
-  "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Wolf.glb",
+  "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/animals_pack/Wolf.glb",
   gltf => {
     wolfTemplate = gltf.scene; wolfClips = gltf.animations;
     // troca os lobos procedurais que já estiverem na arena

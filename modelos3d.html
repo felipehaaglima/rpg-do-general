@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Modelos 3D — testar movimentação e ataque</title>
+<style>
+ html,body{margin:0;height:100%;overflow:hidden;background:#0b0f16;font-family:system-ui,sans-serif;color:#fff}
+ #hud{position:fixed;left:14px;top:12px;z-index:5;text-shadow:0 2px 8px #000;pointer-events:none}
+ #hud b{color:#e8b84b;font-size:19px}#hud div{font-size:13px;margin-top:3px;opacity:.94}
+ #models{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:6;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw}
+ #models button,#actions button{background:rgba(20,28,44,.9);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:10px 15px;font-weight:800;font-size:15px}
+ #models button.active{border-color:#e8b84b;color:#e8b84b}
+ #actions{position:fixed;right:14px;bottom:76px;z-index:6;display:grid;gap:8px}
+ #back{position:fixed;right:14px;top:12px;z-index:6;background:rgba(20,28,44,.9);color:#fff;border:1px solid #e8b84b;border-radius:999px;padding:9px 14px;text-decoration:none;font-weight:800}
+ #stick{position:fixed;left:22px;bottom:76px;width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);z-index:6;touch-action:none}
+ #knob{position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(232,184,75,.9)}
+ @media(hover:hover) and (pointer:fine){#stick{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="hud"><b>🧪 Testar modelos 3D</b>
+<div>Tu controlas: WASD/analógico move · Shift corre · J ataca · Espaço pula · K apanha/morre</div>
+<div id="status">Carregando lobo…</div></div>
+<a id="back" href="./arena3d.html">← arena 3D</a>
+<div id="models"></div>
+<div id="actions"><button id="btn-atk">⚔️ Atacar</button><button id="btn-jump">⬆️ Pular</button><button id="btn-die">💀 Morrer</button></div>
+<div id="stick"><div id="knob"></div></div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const MODELS = [
+ ["Wolf","🐺 Lobo"],["Fox","🦊 Raposa"],["Deer","🦌 Veado"],["Horse","🐴 Cavalo"],
+ ["Bull","🐂 Touro"],["Cow","🐄 Vaca"],["Donkey","🫏 Burro"],["Alpaca","🦙 Alpaca"]
+];
+const BASE = "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/animals_pack/";
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14202e);
+scene.fog = new THREE.Fog(0x14202e,36,82);
+const camera = new THREE.PerspectiveCamera(46,innerWidth/innerHeight,.1,160);
+scene.add(new THREE.HemisphereLight(0xbfd8ff,0x2c2118,1.2));
+const sun = new THREE.DirectionalLight(0xffe0b3,2.5);
+sun.position.set(14,26,8); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-28;sun.shadow.camera.right=28;sun.shadow.camera.top=28;sun.shadow.camera.bottom=-28;
+scene.add(sun);
+
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r,flatShading:true});
+const ground=new THREE.Mesh(new THREE.CircleGeometry(17,56),mat(0x3d4a44,.95));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const grass=new THREE.Mesh(new THREE.CircleGeometry(60,48),mat(0x243d29,.95));
+grass.rotation.x=-Math.PI/2;grass.position.y=-.06;grass.receiveShadow=true;scene.add(grass);
+const ring=new THREE.Mesh(new THREE.RingGeometry(16.55,17.05,64),
+ new THREE.MeshBasicMaterial({color:0xe8b84b,transparent:true,opacity:.8,side:THREE.DoubleSide}));
+ring.rotation.x=-Math.PI/2;ring.position.y=.025;scene.add(ring);
+for(let i=0;i<22;i++){
+ const a=i/22*Math.PI*2,r=22+(i%5)*3.2,x=Math.cos(a)*r,z=Math.sin(a)*r;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.24,.4,2.3,7),mat(0x5a4230));
+ trunk.position.set(x,1.15,z);trunk.castShadow=true;scene.add(trunk);
+ for(const [dx,dy,dz,rr,c] of [[0,3.6,0,1.8,0x2f6138],[-1,2.9,.2,1.3,0x357544],[1,3,-.2,1.25,0x459552]]){
+  const leaf=new THREE.Mesh(new THREE.IcosahedronGeometry(rr,1),mat(c));
+  leaf.position.set(x+dx,dy,z+dz);leaf.castShadow=true;scene.add(leaf);
+ }
+}
+
+const status=document.getElementById("status");
+const player=new THREE.Group();scene.add(player);
+let mixer=null,actions={},current="",busyUntil=0,dead=false;
+function pickAnim(names){
+ for(const want of names){
+  const found=Object.keys(actions).find(k=>k.toLowerCase().includes(want.toLowerCase()));
+  if(found)return found;
+ }
+ return Object.keys(actions)[0];
+}
+function play(names,once=false){
+ const name=Array.isArray(names)?pickAnim(names):names;
+ if(!name||!actions[name]||current===name)return;
+ if(actions[current])actions[current].fadeOut(.16);
+ const a=actions[name];a.reset().fadeIn(.16).play();
+ a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat);
+ a.clampWhenFinished=once;
+ current=name;
+ if(once)busyUntil=performance.now()+a.getClip().duration*1000;
+}
+function loadModel(file,label,btn){
+ document.querySelectorAll("#models button").forEach(b=>b.classList.remove("active"));
+ btn.classList.add("active");
+ status.textContent=`Carregando ${label}…`;
+ new GLTFLoader().load(BASE+file+".glb",gltf=>{
+  while(player.children.length)player.remove(player.children[0]);
+  const model=gltf.scene;
+  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
+  model.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(model);
+  const size=box.getSize(new THREE.Vector3());
+  model.scale.setScalar(THREE.MathUtils.clamp(1.9/Math.max(size.y,.001),.02,5));
+  model.updateMatrixWorld(true);
+  const box2=new THREE.Box3().setFromObject(model);
+  model.position.y=-box2.min.y;
+  player.add(model);
+  mixer=new THREE.AnimationMixer(model);actions={};current="";dead=false;
+  for(const clip of gltf.animations)actions[clip.name.split("|").at(-1)]=mixer.clipAction(clip);
+  play(["Idle"],false);
+  status.textContent=`${label} pronto · animações: ${Object.keys(actions).join(", ")}`;
+ },undefined,()=>{status.textContent=`Não carregou ${label}. Tenta outro.`;});
+}
+const modelsEl=document.getElementById("models");
+for(const [file,label] of MODELS){
+ const b=document.createElement("button");b.textContent=label;
+ b.onclick=()=>loadModel(file,label,b);modelsEl.appendChild(b);
+ if(file==="Wolf")loadModel(file,label,b);
+}
+
+const keys=new Set();let touch={x:0,y:0};
+function attack(){if(!dead)play(["Attack"],true);}
+function jump(){if(!dead)play(["Gallop_Jump","Jump"],true);}
+function die(){dead=true;play(["Death"],true);setTimeout(()=>{dead=false;current="";},2600);}
+document.getElementById("btn-atk").onclick=attack;
+document.getElementById("btn-jump").onclick=jump;
+document.getElementById("btn-die").onclick=die;
+addEventListener("keydown",e=>{
+ keys.add(e.key.toLowerCase());
+ if(e.key.toLowerCase()==="j")attack();
+ if(e.key===" "){e.preventDefault();jump();}
+ if(e.key.toLowerCase()==="k")die();
+});
+addEventListener("keyup",e=>keys.delete(e.key.toLowerCase()));
+const stick=document.getElementById("stick"),knob=document.getElementById("knob");let stickId=null;
+function moveStick(e){
+ const r=stick.getBoundingClientRect();
+ let dx=(e.clientX-r.left-56)/46,dy=(e.clientY-r.top-56)/46;
+ const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l;}
+ touch={x:dx,y:dy};knob.style.left=`${36+dx*34}px`;knob.style.top=`${36+dy*34}px`;
+}
+stick.addEventListener("pointerdown",e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);moveStick(e);});
+stick.addEventListener("pointermove",e=>{if(e.pointerId===stickId)moveStick(e);});
+stick.addEventListener("pointerup",()=>{stickId=null;touch={x:0,y:0};knob.style.left="36px";knob.style.top="36px";});
+
+let facing=0;const clock=new THREE.Clock();
+function frame(){
+ requestAnimationFrame(frame);
+ const dt=Math.min(clock.getDelta(),.033);
+ if(mixer)mixer.update(dt);
+ let mx=touch.x,mz=touch.y;
+ const pad=navigator.getGamepads?.()[0];
+ if(pad){
+  if(Math.abs(pad.axes[0])>.18)mx+=pad.axes[0];
+  if(Math.abs(pad.axes[1])>.18)mz+=pad.axes[1];
+  if(pad.buttons[2]?.pressed)attack();
+  if(pad.buttons[0]?.pressed)jump();
+ }
+ if(keys.has("a")||keys.has("arrowleft"))mx-=1;
+ if(keys.has("d")||keys.has("arrowright"))mx+=1;
+ if(keys.has("w")||keys.has("arrowup"))mz-=1;
+ if(keys.has("s")||keys.has("arrowdown"))mz+=1;
+ const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len;}
+ const moving=len>.12&&!dead;
+ const running=keys.has("shift")||len>.92;
+ if(moving){
+  facing=Math.atan2(mx,mz);
+  const speed=running?8.2:4.2;
+  player.position.x=THREE.MathUtils.clamp(player.position.x+mx*speed*dt,-15.6,15.6);
+  player.position.z=THREE.MathUtils.clamp(player.position.z+mz*speed*dt,-15.6,15.6);
+ }
+ player.rotation.y=facing;
+ if(!dead&&performance.now()>busyUntil)
+  play(moving?(running?["Gallop","Run","Walk"]:["Walk","Gallop"]):["Idle"],false);
+ const goal=new THREE.Vector3(player.position.x,19,player.position.z+14.5);
+ camera.position.lerp(goal,1-Math.pow(.0015,dt));
+ camera.lookAt(player.position.x,.8,player.position.z-1.4);
+ renderer.render(scene,camera);
+}
+frame();
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
