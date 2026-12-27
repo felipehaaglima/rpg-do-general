@@ -7,6 +7,8 @@ Protótipo jogável no browser para testar a ideia central:
 - **Regra de facção:** guerreiro só contrata gente da própria facção. Você escolhe a facção do general no menu (humano, orc, macaco, elfo, anão ou draconiano) e o trio inteiro é dela, cada facção com vida/velocidade próprias.
 - **Tela cheia:** botão ⛶ no canto ou "Jogar em tela cheia" no menu; no celular, começar a partida já entra em tela cheia e trava em paisagem.
 - **Menu de controles (⚙️):** modo (automático/touch/teclado/controle), mira automática no touch, vibração, tamanho/opacidade/lado dos botões touch e remapeamento de teclado e controle, salvo no aparelho.
+- **Vila jogável:** você nasce na praça da tua facção, contrata 2 dos 4 guerreiros esperando lá (30 ouro cada, todos da mesma facção), lê o quadro de contratos, cura no ferreiro e entra na arena pelo portão. Vencer as 3 ondas volta pra vila com +120 ouro e trio curado.
+- **Personagem desenhado:** corpo, cabeça e arma por classe (espada/escudo, arco, cajado) e traços por facção (orelhas de elfo, barba de anão, chifres de draconiano, presas de orc, cauda de macaco), com andar, giro do golpe e rolamento.
 - **IA dos contratados:** formação estável atrás do general, knight entre o general e a ameaça, arqueiro/healer recuando de mob colado, foco no mesmo alvo e separação para não empilhar.
 - Cada personagem tem 2 skills; você comanda as 6 sem abrir menu.
 - Skill de área entra em modo foco: o tempo desacelera, você mira, confirma com ataque e o controle volta ao general.

@@ -328,6 +328,18 @@ body.touch #stage {
   color: #211806;
 }
 
+#touch-interact {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  border-radius: 999px;
+  background: rgba(232, 184, 75, 0.9);
+  color: #211806;
+  padding: 12px 22px;
+}
+
 #touch-confirm {
   position: absolute;
   left: 50%;

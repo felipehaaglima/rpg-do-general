@@ -143,12 +143,12 @@ const SKILLS = {
 // Facções: regra do jogo — guerreiro só contrata gente da própria facção.
 // O trio inteiro nasce da facção escolhida no menu; as classes se complementam.
 const FACTIONS = {
-  human:     { label: "Humano",     icon: "🧑", passive: "Formação", passiveDesc: "mana regenera 40% mais rápido", hpMul: 1.0,  speedMul: 1.0,  names: ["Lia", "Niko"] },
-  orc:       { label: "Orc",        icon: "👹", passive: "Fúria", passiveDesc: "+15% de dano com vida abaixo da metade", hpMul: 1.15, speedMul: 0.92, names: ["Ghor", "Urzha"] },
-  monkey:    { label: "Macaco",     icon: "🐒", passive: "Agilidade", passiveDesc: "rolar custa metade da stamina", hpMul: 0.92, speedMul: 1.12, names: ["Kiko", "Bento"] },
-  elf:       { label: "Elfo",       icon: "🧝", passive: "Olho élfico", passiveDesc: "15% de chance de crítico (dano x1,6)", hpMul: 0.95, speedMul: 1.05, names: ["Lia", "Thalor"] },
-  dwarf:     { label: "Anão",       icon: "🧔", passive: "Pele de pedra", passiveDesc: "recebe 15% menos dano", hpMul: 1.2,  speedMul: 0.88, names: ["Borin", "Hilda"] },
-  draconian: { label: "Draconiano", icon: "🐉", passive: "Sangue de dragão", passiveDesc: "skills causam +15% de dano", hpMul: 1.08, speedMul: 0.97, names: ["Kael", "Syrra"] },
+  human:     { label: "Humano",     icon: "🧑", passive: "Formação", passiveDesc: "mana regenera 40% mais rápido", hpMul: 1.0,  speedMul: 1.0,  names: ["Lia", "Niko", "Rui", "Marta"] },
+  orc:       { label: "Orc",        icon: "👹", passive: "Fúria", passiveDesc: "+15% de dano com vida abaixo da metade", hpMul: 1.15, speedMul: 0.92, names: ["Ghor", "Urzha", "Mok", "Zarga"] },
+  monkey:    { label: "Macaco",     icon: "🐒", passive: "Agilidade", passiveDesc: "rolar custa metade da stamina", hpMul: 0.92, speedMul: 1.12, names: ["Kiko", "Bento", "Lila", "Tico"] },
+  elf:       { label: "Elfo",       icon: "🧝", passive: "Olho élfico", passiveDesc: "15% de chance de crítico (dano x1,6)", hpMul: 0.95, speedMul: 1.05, names: ["Lia", "Thalor", "Aerin", "Fael"] },
+  dwarf:     { label: "Anão",       icon: "🧔", passive: "Pele de pedra", passiveDesc: "recebe 15% menos dano", hpMul: 1.2,  speedMul: 0.88, names: ["Borin", "Hilda", "Dain", "Greta"] },
+  draconian: { label: "Draconiano", icon: "🐉", passive: "Sangue de dragão", passiveDesc: "skills causam +15% de dano", hpMul: 1.08, speedMul: 0.97, names: ["Kael", "Syrra", "Vrax", "Nyssa"] },
 };
 
 // Classes dos dois contratados conforme a classe do general.
@@ -190,6 +190,11 @@ const state = {
   formationFacing: -Math.PI / 2, // direção da formação, gira devagar (IA calma)
   effects: [], // anéis/arcos que mostram o que cada poder fez
   hitstop: 0,
+  scene: "village", // village | arena
+  gold: 100,
+  candidates: [], // guerreiros da facção esperando contrato na praça
+  generalClass: "knight",
+  factionId: "human",
 };
 
 const npc = {
@@ -311,6 +316,8 @@ function createMember(recipe, index) {
     stamina: 100,
     facing: -Math.PI / 2,
     attackTimer: 0,
+    attackAnim: 0,
+    moving: false,
     hurtTimer: 0,
     rollTimer: 0,
     rollDirection: { x: 0, y: -1 },
@@ -326,7 +333,9 @@ function createMember(recipe, index) {
 }
 
 function startGame(generalClass, factionId = selectedFaction) {
-  state.party = buildParty(generalClass, factionId).map(createMember);
+  state.generalClass = generalClass;
+  state.factionId = factionId;
+  state.party = [createMember(buildParty(generalClass, factionId)[0], 0)];
   state.enemies = [];
   state.projectiles = [];
   state.particles = [];
@@ -337,13 +346,105 @@ function startGame(generalClass, factionId = selectedFaction) {
   state.focus = null;
   state.wave = 0;
   state.hearts = CONFIG.heartsStart;
-  state.mode = "prep";
+  state.gold = 100;
+  state.scene = "village";
+  state.mode = "village";
   state.paused = false;
+  setupVillage();
   document.getElementById("menu").classList.add("hidden");
   document.getElementById("death").classList.add("hidden");
-  toast(document.body.classList.contains("touch")
-    ? "Toque em Leve para começar a onda 1."
-    : "Fale com o ferreiro com F/X ou aperte Enter para começar a onda 1.", 4.5);
+  toast("Vila da tua facção: contrata 2 guerreiros na praça (30 ouro cada) e entra pelo portão.", 5);
+}
+
+// Praça da vila: 4 candidatos da mesma facção, classes variadas.
+const VILLAGE = {
+  gate: { x: W / 2, y: 92 },
+  board: { x: W / 2 - 250, y: 150 },
+  blacksmith: { x: 150, y: 430 },
+  well: { x: W / 2, y: 320 },
+  houses: [
+    { x: 70, y: 110, w: 150, h: 92 },
+    { x: W - 220, y: 110, w: 150, h: 92 },
+    { x: 70, y: 300, w: 130, h: 84 },
+    { x: W - 200, y: 300, w: 130, h: 84 },
+  ],
+};
+
+function setupVillage() {
+  const faction = FACTIONS[state.factionId];
+  const classes = ["knight", "archer", "healer", state.generalClass === "knight" ? "archer" : "knight"];
+  const spots = [
+    { x: W / 2 - 170, y: 300 }, { x: W / 2 - 60, y: 390 },
+    { x: W / 2 + 70, y: 390 }, { x: W / 2 + 180, y: 300 },
+  ];
+  state.candidates = classes.map((classId, i) => {
+    const member = createMember(
+      { name: faction.names[i], faction: faction.label, factionId: state.factionId, classId, role: "companion" }, i + 1);
+    member.x = spots[i].x;
+    member.y = spots[i].y;
+    member.facing = Math.PI / 2;
+    member.cost = 30;
+    member.hired = false;
+    return member;
+  });
+  const main = mainCharacter();
+  main.x = W / 2;
+  main.y = 470;
+  main.facing = -Math.PI / 2;
+}
+
+function hireCandidate(candidate) {
+  if (state.party.length >= 3) {
+    toast("Trio completo. Entra pelo portão quando estiver pronto.");
+    return;
+  }
+  if (state.gold < candidate.cost) {
+    toast(`Sem ouro: ${candidate.name} pede ${candidate.cost}.`);
+    return;
+  }
+  state.gold -= candidate.cost;
+  candidate.hired = true;
+  state.party.push(candidate);
+  burst(candidate.x, candidate.y, "#e8b84b", 26, 220);
+  addFloater(candidate.x, candidate.y - 62, `${candidate.name} entrou!`, "#e8b84b", 18);
+  playTone(660, 0.16, "triangle", 0.05);
+  toast(state.party.length >= 3
+    ? "Trio montado! Portão ao norte pra lutar."
+    : `${candidate.name} contratado. Falta ${3 - state.party.length} guerreiro.`);
+}
+
+function enterArena() {
+  state.scene = "arena";
+  state.mode = "prep";
+  state.wave = 0;
+  state.enemies = [];
+  state.party.forEach((member, index) => {
+    member.x = W / 2 - 90 + index * 90;
+    member.y = H - 150 + (index % 2) * 34;
+    member.hp = member.maxHp;
+    member.mana = member.maxMana;
+    member.downed = false;
+  });
+  toast(state.party.length < 3
+    ? "Tu entraste sem trio completo. Boa sorte, general."
+    : "Arena: Leve/Enter começa a onda 1. Ferreiro cura no canto.", 4.5);
+}
+
+function returnToVillage(reward) {
+  state.gold += reward;
+  state.scene = "village";
+  state.mode = "village";
+  state.enemies = [];
+  state.telegraphs = [];
+  state.party.forEach((member, index) => {
+    member.hp = member.maxHp;
+    member.mana = member.maxMana;
+    member.downed = false;
+    member.x = W / 2 - 80 + index * 80;
+    member.y = 470;
+  });
+  burst(W / 2, 430, "#e8b84b", 60, 300);
+  toast(`Vitória! +${reward} ouro. Trio curado na vila — portão pra lutar de novo.`, 5);
 }
 
 function createEnemy(type, x, y) {
@@ -419,9 +520,7 @@ function spawnWave(wave) {
 
 function nextWaveOrVictory() {
   if (state.wave >= 3) {
-    state.mode = "victory";
-    toast("Vitória! Aperte R para jogar de novo ou recarregue para trocar de classe.", 8);
-    burst(W / 2, H / 2, "#e8b84b", 90, 320);
+    returnToVillage(120);
     return;
   }
   state.mode = "prep";
@@ -533,6 +632,7 @@ function performBasicAttack(member, heavy = false, charge = 0) {
   }
 
   member.attackTimer = data.attackCooldown * (heavy ? 1.55 : 1);
+  member.attackAnim = 0.24;
   if (member.role === "main") playTone(heavy ? 220 : 330, 0.07, "triangle", 0.035);
   const buff = state.time < member.buffUntil ? 1.25 : 1;
   const companionScale = member.role === "main" ? 1 : CONFIG.companionBasicDamageScale;
@@ -763,6 +863,7 @@ function keepInArena(entity) {
 function updateTimers(dt) {
   for (const member of state.party) {
     member.attackTimer = Math.max(0, member.attackTimer - dt);
+    member.attackAnim = Math.max(0, (member.attackAnim || 0) - dt);
     member.hurtTimer = Math.max(0, member.hurtTimer - dt);
     member.rollTimer = Math.max(0, member.rollTimer - dt);
     member.mana = clamp(member.mana + dt * 7 * (member.factionId === "human" ? 1.4 : 1), 0, member.maxMana);
@@ -868,7 +969,11 @@ function updateCompanions(dt) {
     member.vy += (desiredVelocity.y - member.vy) * blend;
     member.x += member.vx * dt;
     member.y += member.vy * dt;
-    keepInArena(member);
+    member.moving = Math.hypot(member.vx, member.vy) > 26;
+    if (state.scene === "village") {
+      member.x = clamp(member.x, 34, W - 34);
+      member.y = clamp(member.y, 84, H - 30);
+    } else keepInArena(member);
 
     // Ataque básico automático no alvo compartilhado, se estiver no alcance.
     const range = CLASSES[member.classId].range;
@@ -1211,7 +1316,8 @@ window.addEventListener("keydown", (event) => {
   if (key === keys.heavy) { startHeavyCharge(); setTimeout(releaseHeavyCharge, 180); }
 
   // Skill 1/2 do general; segurar o modificador transforma nas skills do contratado.
-  if (key === keys.skill1 || key === keys.skill2) {
+  if (key === keys.skill1 && state.mode === "village") interact();
+  else if (key === keys.skill1 || key === keys.skill2) {
     const skillIndex = key === keys.skill1 ? 0 : 1;
     if (input.keys.has(keys.mod1)) tryUseSkill(1, skillIndex);
     else if (input.keys.has(keys.mod2)) tryUseSkill(2, skillIndex);
@@ -1298,6 +1404,24 @@ function actionRoll() {
 function interact() {
   const main = mainCharacter();
   if (!main) return;
+
+  if (state.scene === "village") {
+    const candidate = state.candidates.find((c) => !c.hired && dist(main, c) < 78);
+    if (candidate) return hireCandidate(candidate);
+    if (Math.hypot(main.x - VILLAGE.gate.x, main.y - VILLAGE.gate.y) < 92) return enterArena();
+    if (Math.hypot(main.x - VILLAGE.board.x, main.y - VILLAGE.board.y) < 82) {
+      toast("Contrato: limpar 3 ondas na arena. Recompensa: 120 ouro.", 4);
+      return;
+    }
+    if (Math.hypot(main.x - VILLAGE.blacksmith.x, main.y - VILLAGE.blacksmith.y) < 86) {
+      for (const member of state.party) healMember(member, 999);
+      toast("Ferreiro: “Trio remendado. Não morre de bobeira, general.”");
+      return;
+    }
+    toast("Chega perto de um guerreiro, do quadro ou do portão e aperta X.");
+    return;
+  }
+
   if (Math.hypot(main.x - npc.x, main.y - npc.y) < 86) {
     for (const member of state.party) healMember(member, 999);
     toast("Ferreiro: “Trio remendado. Não morre de bobeira, general.”");
@@ -1344,7 +1468,25 @@ function updatePlayer(dt) {
     else main.stamina = clamp(main.stamina + 22 * dt, 0, 100);
   }
 
-  keepInArena(main);
+  main.moving = Boolean(move.x || move.y) || main.rollTimer > 0;
+  if (state.scene === "village") {
+    main.x = clamp(main.x, 34, W - 34);
+    main.y = clamp(main.y, 84, H - 30);
+    // Colisão simples com casas e poço: empurra pra fora.
+    for (const house of VILLAGE.houses) {
+      if (main.x > house.x - 18 && main.x < house.x + house.w + 18 &&
+          main.y > house.y - 10 && main.y < house.y + house.h + 22) {
+        main.y = main.y < house.y + house.h / 2 ? house.y - 12 : house.y + house.h + 24;
+      }
+    }
+    const wellDist = Math.hypot(main.x - VILLAGE.well.x, main.y - VILLAGE.well.y);
+    if (wellDist < 52 && wellDist > 0) {
+      main.x = VILLAGE.well.x + (main.x - VILLAGE.well.x) / wellDist * 52;
+      main.y = VILLAGE.well.y + (main.y - VILLAGE.well.y) / wellDist * 52;
+    }
+  } else {
+    keepInArena(main);
+  }
 
   // Mira: mouse no PC, analógico direito no controle, direção do movimento no touch.
   if (gamepad && (Math.abs(gamepad.axes[2]) > 0.25 || Math.abs(gamepad.axes[3]) > 0.25)) {
@@ -1401,7 +1543,7 @@ function pollGamepad() {
     if (!justPressed(button)) continue;
     if (pressed[pad.mod1]) tryUseSkill(1, skillIndex);
     else if (pressed[pad.mod2]) tryUseSkill(2, skillIndex);
-    else if (skillIndex === 0 && state.mode === "prep") interact();
+    else if (skillIndex === 0 && (state.mode === "prep" || state.mode === "village")) interact();
     else tryUseSkill(0, skillIndex);
   }
 
@@ -1460,6 +1602,7 @@ function setupTouch() {
     heavy: () => { startHeavyCharge(); setTimeout(releaseHeavyCharge, 180); },
     jump: actionJump,
     roll: actionRoll,
+    interact: () => interact(),
     skill1: () => tryUseSkill(0, 0),
     skill2: () => tryUseSkill(0, 1),
     companion1Skill1: () => tryUseSkill(1, 0),
@@ -1549,6 +1692,122 @@ function drawArena() {
   }
 }
 
+
+function drawVillage() {
+  const gradient = ctx.createLinearGradient(0, 0, 0, H);
+  gradient.addColorStop(0, "#33482e");
+  gradient.addColorStop(1, "#22331f");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+
+  // Praça de terra e caminho até o portão.
+  ctx.fillStyle = "#8a7350";
+  ctx.beginPath();
+  ctx.ellipse(W / 2, 340, 300, 150, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(W / 2 - 52, 70, 104, 300);
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  for (let i = 0; i < 26; i++) {
+    ctx.beginPath();
+    ctx.ellipse(W / 2 + Math.sin(i * 37.7) * 270, 340 + Math.cos(i * 23.3) * 130, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Casas com telhado.
+  for (const house of VILLAGE.houses) {
+    ctx.fillStyle = "#6b543a";
+    roundRect(house.x, house.y + 26, house.w, house.h - 26, 8);
+    ctx.fill();
+    ctx.fillStyle = "#8c4a3a";
+    ctx.beginPath();
+    ctx.moveTo(house.x - 10, house.y + 34);
+    ctx.lineTo(house.x + house.w / 2, house.y - 16);
+    ctx.lineTo(house.x + house.w + 10, house.y + 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#3d2c1c";
+    ctx.fillRect(house.x + house.w / 2 - 15, house.y + house.h - 44, 30, 44);
+    ctx.fillStyle = "#ffd98a";
+    ctx.fillRect(house.x + 18, house.y + 46, 24, 22);
+    ctx.fillRect(house.x + house.w - 42, house.y + 46, 24, 22);
+  }
+
+  // Árvores.
+  for (const [x, y] of [[52, 250], [W - 52, 250], [120, 500], [W - 120, 500], [300, 96], [W - 300, 96]]) {
+    ctx.fillStyle = "#5a4230";
+    ctx.fillRect(x - 5, y, 10, 26);
+    ctx.fillStyle = "#3f6b35";
+    ctx.beginPath();
+    ctx.arc(x, y - 16, 30, 0, Math.PI * 2);
+    ctx.arc(x - 22, y + 2, 21, 0, Math.PI * 2);
+    ctx.arc(x + 22, y + 2, 21, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Poço no centro da praça.
+  ctx.fillStyle = "#7d7d84";
+  ctx.beginPath();
+  ctx.ellipse(VILLAGE.well.x, VILLAGE.well.y, 42, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2c4a66";
+  ctx.beginPath();
+  ctx.ellipse(VILLAGE.well.x, VILLAGE.well.y - 4, 32, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Quadro de contratos.
+  ctx.fillStyle = "#5a4230";
+  ctx.fillRect(VILLAGE.board.x - 42, VILLAGE.board.y - 34, 84, 62);
+  ctx.fillStyle = "#e8dcc0";
+  ctx.fillRect(VILLAGE.board.x - 34, VILLAGE.board.y - 26, 68, 46);
+  ctx.font = "22px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("📜", VILLAGE.board.x, VILLAGE.board.y + 4);
+  ctx.font = "800 13px system-ui";
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "rgba(0,0,0,0.7)";
+  ctx.lineWidth = 3;
+  ctx.strokeText("Contratos", VILLAGE.board.x, VILLAGE.board.y - 46);
+  ctx.fillText("Contratos", VILLAGE.board.x, VILLAGE.board.y - 46);
+
+  // Ferreiro.
+  ctx.font = "30px system-ui";
+  ctx.fillText("⚒️", VILLAGE.blacksmith.x, VILLAGE.blacksmith.y);
+  ctx.font = "800 13px system-ui";
+  ctx.strokeText("Ferreiro · cura", VILLAGE.blacksmith.x, VILLAGE.blacksmith.y - 30);
+  ctx.fillText("Ferreiro · cura", VILLAGE.blacksmith.x, VILLAGE.blacksmith.y - 30);
+
+  // Portão da arena ao norte.
+  ctx.fillStyle = "#4a3826";
+  ctx.fillRect(VILLAGE.gate.x - 78, 38, 20, 96);
+  ctx.fillRect(VILLAGE.gate.x + 58, 38, 20, 96);
+  ctx.fillRect(VILLAGE.gate.x - 88, 30, 176, 20);
+  ctx.font = "26px system-ui";
+  ctx.fillText("⚔️", VILLAGE.gate.x, 78);
+  ctx.font = "900 16px system-ui";
+  ctx.fillStyle = "#e8b84b";
+  ctx.strokeText("PORTÃO DA ARENA", VILLAGE.gate.x, 24);
+  ctx.fillText("PORTÃO DA ARENA", VILLAGE.gate.x, 24);
+
+  // Candidatos esperando contrato, com preço e skills.
+  const main = mainCharacter();
+  for (const candidate of state.candidates) {
+    if (candidate.hired) continue;
+    drawCharacter(candidate, false);
+    const near = main && dist(main, candidate) < 78;
+    ctx.font = "800 13px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillStyle = near ? "#e8b84b" : "#fff";
+    const skills = CLASSES[candidate.classId].skills.map((id) => SKILLS[id].icon).join(" ");
+    const text = near
+      ? `X contratar ${candidate.name} · ${candidate.cost} ouro`
+      : `${candidate.cost} ouro · ${skills}`;
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = 3;
+    ctx.strokeText(text, candidate.x, candidate.y + 52);
+    ctx.fillText(text, candidate.x, candidate.y + 52);
+  }
+}
+
 function drawBar(x, y, w, h, value, max, color) {
   ctx.fillStyle = "rgba(0,0,0,0.55)";
   roundRect(x, y, w, h, h / 2);
@@ -1559,70 +1818,205 @@ function drawBar(x, y, w, h, value, max, color) {
 }
 
 function drawCharacter(entity, isEnemy = false) {
-  const bob = Math.sin(state.time * 7 + entity.x * 0.03) * 2;
-  const y = entity.y - (entity.z || 0) + bob;
-  const radius = entity.radius;
+  const moving = entity.moving || (isEnemy && state.mode === "playing" && entity.windup <= 0);
+  const bob = moving ? Math.abs(Math.sin(state.time * 11 + entity.x * 0.05)) * 3 : Math.sin(state.time * 2.4 + entity.x) * 1;
+  const y = entity.y - (entity.z || 0) - bob;
+  const r = entity.radius;
+  const scale = entity.factionId === "orc" ? 1.14 : entity.factionId === "dwarf" ? 0.86 : 1;
+  const bodyR = r * scale;
+  const facing = entity.facing ?? Math.PI / 2;
+  const dirX = Math.cos(facing);
+  const dirY = Math.sin(facing);
 
-  // Sombra no chão: mostra onde o personagem realmente está na arena.
+  // Sombra no chão.
   ctx.fillStyle = "rgba(0,0,0,0.34)";
   ctx.beginPath();
-  ctx.ellipse(entity.x, entity.y + radius * 0.82, radius * 0.9, radius * 0.34, 0, 0, Math.PI * 2);
+  ctx.ellipse(entity.x, entity.y + r * 0.86, r * 0.92, r * 0.34, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (entity.hp <= 0) ctx.globalAlpha = 0.45;
   if (entity.hurtTimer > 0) ctx.globalAlpha = 0.72;
 
-  // Corpo estilizado: círculo, capa/armadura e ícone da classe/facção.
+  ctx.save();
+  ctx.translate(entity.x, y);
+  if (entity.rollTimer > 0) ctx.rotate((0.34 - entity.rollTimer) / 0.34 * Math.PI * 2);
+
+  // Pernas alternando ao andar.
+  const legSwing = moving ? Math.sin(state.time * 11 + entity.x * 0.05) * 7 : 0;
+  ctx.strokeStyle = "rgba(30,26,22,0.9)";
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-6, bodyR * 0.55);
+  ctx.lineTo(-6 + legSwing, bodyR * 0.55 + 13);
+  ctx.moveTo(6, bodyR * 0.55);
+  ctx.lineTo(6 - legSwing, bodyR * 0.55 + 13);
+  ctx.stroke();
+
+  // Cauda do macaco / draconiano.
+  if (entity.factionId === "monkey" || entity.factionId === "draconian") {
+    ctx.strokeStyle = entity.factionId === "monkey" ? "#8a6a4a" : "#7a4a8c";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-dirX * bodyR * 0.7, bodyR * 0.4);
+    ctx.quadraticCurveTo(-dirX * bodyR * 1.5, bodyR * 0.7, -dirX * bodyR * 1.4, bodyR * 0.1 + Math.sin(state.time * 5) * 4);
+    ctx.stroke();
+  }
+
+  // Tronco/armadura na cor da classe (inimigo na cor dele).
   ctx.fillStyle = entity.color;
   ctx.beginPath();
-  ctx.arc(entity.x, y, radius, 0, Math.PI * 2);
+  ctx.ellipse(0, bodyR * 0.18, bodyR * 0.82, bodyR * 0.92, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = entity.role === "main" ? 4 : 2;
-  ctx.strokeStyle = entity.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.75)";
+  ctx.strokeStyle = entity.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.65)";
   ctx.stroke();
-
   ctx.fillStyle = "rgba(0,0,0,0.22)";
   ctx.beginPath();
-  ctx.arc(entity.x, y + radius * 0.42, radius * 0.72, 0, Math.PI);
+  ctx.ellipse(0, bodyR * 0.52, bodyR * 0.62, bodyR * 0.42, 0, 0, Math.PI);
   ctx.fill();
 
-  const icon = isEnemy ? entity.icon : CLASSES[entity.classId].icon;
-  ctx.font = `${Math.round(radius * 1.15)}px system-ui`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(icon, entity.x, y - 1);
-
-  // Direção que está olhando.
-  const fx = entity.x + Math.cos(entity.facing) * (radius + 12);
-  const fy = y + Math.sin(entity.facing) * (radius + 12);
-  ctx.strokeStyle = "rgba(255,255,255,0.85)";
-  ctx.lineWidth = 3;
+  // Cabeça com traços da facção.
+  const skin = { human: "#e8b48c", orc: "#7fae5a", monkey: "#b08968", elf: "#f2d5b8", dwarf: "#e0a878", draconian: "#9a6ab8" }[entity.factionId] || entity.color;
+  const headY = -bodyR * 0.78;
+  ctx.fillStyle = skin;
   ctx.beginPath();
-  ctx.moveTo(entity.x, y);
-  ctx.lineTo(fx, fy);
+  ctx.arc(dirX * 3, headY, bodyR * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.35)";
+  ctx.lineWidth = 2;
   ctx.stroke();
+  if (entity.factionId === "elf") { // orelhas pontudas
+    ctx.fillStyle = skin;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * bodyR * 0.45, headY - 4);
+      ctx.lineTo(side * bodyR * 0.95, headY - bodyR * 0.42);
+      ctx.lineTo(side * bodyR * 0.5, headY + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  if (entity.factionId === "dwarf") { // barba
+    ctx.fillStyle = "#a85f32";
+    ctx.beginPath();
+    ctx.ellipse(dirX * 3, headY + bodyR * 0.34, bodyR * 0.44, bodyR * 0.42, 0, 0, Math.PI);
+    ctx.fill();
+  }
+  if (entity.factionId === "draconian" || entity.type === "boss") { // chifres
+    ctx.strokeStyle = "#e8dcc0";
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * bodyR * 0.34, headY - bodyR * 0.4);
+      ctx.quadraticCurveTo(side * bodyR * 0.72, headY - bodyR * 0.78, side * bodyR * 0.5, headY - bodyR * 1.02);
+      ctx.stroke();
+    }
+  }
+  if (entity.factionId === "orc") { // presas
+    ctx.fillStyle = "#fff";
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dirX * 3 + side * 7, headY + bodyR * 0.34);
+      ctx.lineTo(dirX * 3 + side * 10, headY + bodyR * 0.08);
+      ctx.lineTo(dirX * 3 + side * 13, headY + bodyR * 0.34);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // Olhos na direção da mira.
+  ctx.fillStyle = "#1c1c22";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(dirX * 7 - dirY * side * 6, headY + dirY * 5 + dirX * side * 6, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Arma por classe, girando no ataque.
+  const swing = entity.attackAnim > 0 ? Math.sin((0.24 - entity.attackAnim) / 0.24 * Math.PI) * 1.5 : 0;
+  const weaponAngle = facing + 0.55 - swing;
+  const handX = Math.cos(facing) * bodyR * 0.72 - Math.sin(facing) * bodyR * 0.42;
+  const handY = bodyR * 0.12 + Math.sin(facing) * bodyR * 0.5 + Math.cos(facing) * bodyR * 0.42;
+  ctx.lineCap = "round";
+  if (isEnemy) {
+    ctx.strokeStyle = "#d8d3c3";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(handX, handY);
+    ctx.lineTo(handX + Math.cos(weaponAngle) * bodyR * 1.15, handY + Math.sin(weaponAngle) * bodyR * 1.15);
+    ctx.stroke();
+  } else if (entity.classId === "knight") {
+    // Escudo de um lado, espada do outro.
+    ctx.fillStyle = "#5a6b8c";
+    ctx.beginPath();
+    ctx.ellipse(-handX * 0.9, handY, bodyR * 0.42, bodyR * 0.58, facing, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#dbeafe";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.strokeStyle = "#e8edf5";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(handX, handY);
+    ctx.lineTo(handX + Math.cos(weaponAngle) * bodyR * 1.45, handY + Math.sin(weaponAngle) * bodyR * 1.45);
+    ctx.stroke();
+    ctx.strokeStyle = "#8a6a3a";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(handX - Math.cos(weaponAngle) * 7, handY - Math.sin(weaponAngle) * 7);
+    ctx.lineTo(handX + Math.cos(weaponAngle) * 5, handY + Math.sin(weaponAngle) * 5);
+    ctx.stroke();
+  } else if (entity.classId === "archer") {
+    ctx.strokeStyle = "#8a5a34";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(handX + dirX * 8, handY + dirY * 8, bodyR * 0.78, facing - 1.25, facing + 1.25);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(handX + dirX * 8 + Math.cos(facing - 1.25) * bodyR * 0.78, handY + dirY * 8 + Math.sin(facing - 1.25) * bodyR * 0.78);
+    ctx.lineTo(handX + dirX * 8 + Math.cos(facing + 1.25) * bodyR * 0.78, handY + dirY * 8 + Math.sin(facing + 1.25) * bodyR * 0.78);
+    ctx.stroke();
+  } else if (entity.classId === "healer") {
+    ctx.strokeStyle = "#8a6a3a";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(handX, handY + bodyR * 0.55);
+    ctx.lineTo(handX + dirX * 10, handY - bodyR * 1.05);
+    ctx.stroke();
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.arc(handX + dirX * 10, handY - bodyR * 1.12, 7 + Math.sin(state.time * 4) * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 
   ctx.globalAlpha = 1;
   ctx.font = "700 12px system-ui";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   ctx.fillStyle = "#fff";
   ctx.strokeStyle = "rgba(0,0,0,0.7)";
   ctx.lineWidth = 3;
   const label = isEnemy ? entity.name : `${entity.name} · ${entity.faction} ${CLASSES[entity.classId].label}`;
-  ctx.strokeText(label, entity.x, y - radius - 24);
-  ctx.fillText(label, entity.x, y - radius - 24);
-  drawBar(entity.x - 34, y - radius - 17, 68, 7, Math.max(0, entity.hp), entity.maxHp, isEnemy ? "#ff7b7b" : "#69db7c");
+  ctx.strokeText(label, entity.x, y - bodyR - 34);
+  ctx.fillText(label, entity.x, y - bodyR - 34);
+  if (state.scene === "arena" || isEnemy) {
+    drawBar(entity.x - 34, y - bodyR - 27, 68, 7, Math.max(0, entity.hp), entity.maxHp, isEnemy ? "#ff7b7b" : "#69db7c");
+  }
 
   if (!isEnemy && entity.shield > 0) {
     ctx.font = "13px system-ui";
-    ctx.fillText(`🛡️${Math.round(entity.shield)}`, entity.x, y + radius + 18);
+    ctx.fillText(`🛡️${Math.round(entity.shield)}`, entity.x, y + bodyR + 24);
   }
   if (isEnemy && state.time < entity.markedUntil) {
     ctx.font = "18px system-ui";
-    ctx.fillText("🎯", entity.x, y - radius - 42);
+    ctx.fillText("🎯", entity.x, y - bodyR - 52);
   }
   if (isEnemy && entity.windup > 0) {
     ctx.font = "24px system-ui";
-    ctx.fillText("❗", entity.x, y - radius - 48);
+    ctx.fillText("❗", entity.x, y - bodyR - 58);
   }
 }
 
@@ -1756,7 +2150,9 @@ function drawHud() {
   ctx.textAlign = "right";
   ctx.font = "800 16px system-ui";
   ctx.fillStyle = "#fff";
-  ctx.fillText(`Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)}`, W - 20, 28);
+  ctx.fillText(state.scene === "village"
+    ? `🪙 ${state.gold} ouro · trio ${state.party.length}/3`
+    : `Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)} · 🪙 ${state.gold}`, W - 20, 28);
   drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
@@ -1799,6 +2195,19 @@ function drawHud() {
       slot++;
     });
   });
+  }
+
+  if (state.mode === "village") {
+    ctx.textAlign = "center";
+    ctx.font = "900 21px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = 5;
+    const objective = state.party.length < 3
+      ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — X perto deles`
+      : "Trio pronto: entra pelo portão ao norte";
+    ctx.strokeText(objective, W / 2, 112);
+    ctx.fillText(objective, W / 2, 112);
   }
 
   if (state.mode === "prep") {
@@ -1845,10 +2254,13 @@ function draw() {
     if (state.shake < 0.2) state.shake = 0;
   }
 
-  drawArena();
-  drawZonesAndTelegraphs();
+  if (state.scene === "village") drawVillage();
+  else {
+    drawArena();
+    drawZonesAndTelegraphs();
+    drawNpc();
+  }
   drawEffects();
-  drawNpc();
 
   const drawables = [
     ...state.party.map((entity) => ({ entity, enemy: false })),
