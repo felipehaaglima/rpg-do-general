@@ -47,28 +47,12 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const MODELS = [
  // Heróis
- ["single_knight_pack/KnightCharacter","⚔️ Knight (cavaleiro)","Heróis"],
- ["modular_men/Adventurer","🧭 Aventureiro","Heróis"],
- ["modular_women/Adventurer","🧭 Aventureira","Heróis"],
- ["modular_women/Medieval","🏰 Medieval","Heróis"],
- ["modular_women/Witch","🧙 Bruxa","Heróis"],
- ["modular_men/King","👑 Rei","Heróis"],
- ["modular_women/Soldier","🪖 Soldada","Heróis"],
- ["modular_men/Swat","🛡️ SWAT","Heróis"],
- ["modular_men/Farmer","🌾 Fazendeiro","Heróis"],
- ["modular_men/Casual","👕 Casual (homem)","Heróis"],
- ["modular_men/Casual2","👕 Casual 2 (homem)","Heróis"],
- ["modular_women/Casual","👕 Casual (mulher)","Heróis"],
- ["modular_men/Punk","🎸 Punk (homem)","Heróis"],
- ["modular_women/Punk","🎸 Punk (mulher)","Heróis"],
- ["modular_men/Beach","🏖️ Praia","Heróis"],
- ["modular_men/Suit","🤵 Terno (homem)","Heróis"],
- ["modular_women/Suit","🤵 Terno (mulher)","Heróis"],
- ["modular_women/Formal","👗 Formal","Heróis"],
- ["modular_men/Worker","🔨 Operário","Heróis"],
- ["modular_women/Worker","🔨 Operária","Heróis"],
- ["modular_men/Spacesuit","🚀 Astronauta","Heróis"],
- ["modular_women/SciFi","🛸 Sci-fi","Heróis"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Knight","⚔️ Knight animado","Heróis"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Mage","🔮 Mago animado","Heróis"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Rogue","🗡️ Ladino animado","Heróis"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Rogue_Hooded","🗡️ Ladino encapuzado","Heróis"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Barbarian","🪓 Bárbaro animado","Heróis"],
+ ["single_knight_pack/KnightCharacter","⚔️ Knight Quaternius","Heróis"],
  // Mobs
  ["animals_pack/Wolf","🐺 Lobo","Mobs"],
  ["animals_pack/Fox","🦊 Raposa","Mobs"],
@@ -88,7 +72,11 @@ const MODELS = [
  ["animals_pack/Cow","🐄 Vaca","Mobs"],
  ["animals_pack/Donkey","🫏 Burro","Mobs"],
  ["animals_pack/Alpaca","🦙 Alpaca","Mobs"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Minion","💀 Esqueleto lacaio","Mobs"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Rogue","💀 Esqueleto ladino","Mobs"],
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Mage","💀 Esqueleto mago","Mobs"],
  // Bosses
+ ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Warrior","💀 Esqueleto guerreiro (boss)","Bosses"],
  ["dinosaurs_pack/Trex","🦖 T-Rex (boss)","Bosses"],
  ["dinosaurs_pack/Velociraptor","🦖 Velociraptor (boss)","Bosses"],
  ["dinosaurs_pack/Triceratops","🦕 Triceratops (boss)","Bosses"],
@@ -162,7 +150,7 @@ function play(names,once=false){
 }
 function loadModel(file,label){
  status.textContent=`Carregando ${label}…`;
- new GLTFLoader().load(BASE+file+".glb",gltf=>{
+ new GLTFLoader().load((file.startsWith("http")?file:BASE+file)+".glb",gltf=>{
   while(player.children.length)player.remove(player.children[0]);
   const model=gltf.scene;
   model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
@@ -228,9 +216,9 @@ modelsEl.value="animals_pack/Wolf";
 loadModel("animals_pack/Wolf","🐺 Lobo");
 
 const keys=new Set();let touch={x:0,y:0};
-function attack(){if(!dead)play(["Attack"],true);}
-function jump(){if(!dead)play(["Gallop_Jump","Jump"],true);}
-function die(){dead=true;play(["Death"],true);setTimeout(()=>{dead=false;current="";},2600);}
+function attack(){if(!dead)play(["1H_Melee_Attack_Chop","2H_Melee_Attack","Attack","Punch"],true);}
+function jump(){if(!dead)play(["Jump_Full_Short","Gallop_Jump","Jump"],true);}
+function die(){dead=true;play(["Death_A","Death"],true);setTimeout(()=>{dead=false;current="";},2600);}
 document.getElementById("btn-atk").onclick=attack;
 document.getElementById("btn-jump").onclick=jump;
 document.getElementById("btn-die").onclick=die;
@@ -280,7 +268,7 @@ function frame(){
  }
  player.rotation.y=facing;
  if(!dead&&performance.now()>busyUntil)
-  play(moving?(running?["Gallop","Run","Walk"]:["Walk","Gallop"]):["Idle"],false);
+  play(moving?(running?["Running_A","Gallop","Run","Walk"]:["Walking_A","Walk","Gallop"]):["Idle"],false);
  const portrait=innerWidth<innerHeight;
  const goal=new THREE.Vector3(player.position.x,portrait?13.5:19,player.position.z+(portrait?10.5:14.5));
  camera.position.lerp(goal,1-Math.pow(.0015,dt));
