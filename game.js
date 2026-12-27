@@ -2405,7 +2405,7 @@ function interact() {
       }
       return;
     }
-    toast("Chega perto de um guerreiro, do quadro ou do portão e aperta X.");
+    toast("Chega perto de um guerreiro, do quadro ou do portão e aperta ➡️ (seta pra direita).");
     return;
   }
 
@@ -2532,6 +2532,7 @@ function pollGamepad() {
 
   if (justPressed(12)) usePotion(); // D-pad cima: frasco de vida
   if (justPressed(13)) useManaPotion(); // D-pad baixo: frasco de mana
+  if (justPressed(15)) interact(); // D-pad direita: interagir (X fica só magia)
   if (justPressed(8)) state.mapOpen = !state.mapOpen; // Select
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
@@ -2547,7 +2548,6 @@ function pollGamepad() {
     if (!justPressed(button)) continue;
     if (pressed[pad.mod1]) tryUseSkill(1, skillIndex);
     else if (pressed[pad.mod2]) tryUseSkill(2, skillIndex);
-    else if (skillIndex === 0 && (state.mode === "prep" || state.mode === "village")) interact();
     else tryUseSkill(0, skillIndex);
   }
 
@@ -3663,7 +3663,7 @@ function drawHud() {
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
     ctx.lineWidth = 5;
     const objective = state.party.length < 3
-      ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : inputLabel(currentInputKind() === "gamepad" ? "skill1" : "interact")} perto deles`
+      ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : currentInputKind() === "gamepad" ? "➡️" : inputLabel("interact")} perto deles`
       : `Trio pronto: portão ao norte → estrada → arena (${CONTRACTS[state.contractTier].label})`;
     ctx.strokeText(objective, W / 2, 112);
     ctx.fillText(objective, W / 2, 112);
@@ -3814,7 +3814,8 @@ function frame(timestamp) {
     const dt = realDt * (slowmo ? CONFIG.focusTimeScale : 1) * (state.hitstop > 0 ? 0.12 : 1);
     state.time += dt;
     updateTimers(dt);
-    updatePlayer(realDt); // general continua responsivo mesmo mirando magia
+    // Segurando LB/LT, o general também entra no slowmo.
+    updatePlayer(selectedCompanionIndex() !== 0 ? dt : realDt);
     updateCompanions(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
