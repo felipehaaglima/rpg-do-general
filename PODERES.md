@@ -15,9 +15,20 @@ Regra de leitura: o jogador aprende o **botão**, não cada poder isolado.
 
 | Classe | Básico | Skill 1 (controle/suporte) | Skill 2 (grande) |
 |---|---|---|---|
-| Knight | Espada em arco à frente | 📣 Provocar: inimigos focam o knight, ele ganha escudo | 🌀 Giro de Aço: dano e empurrão ao redor |
-| Arqueiro | Flecha em linha reta | 🎯 Flecha Marcante: área marcada recebe +60% de dano | 🌧️ Chuva de Flechas: dano contínuo no círculo |
-| Healer | Raio de luz em linha reta | 💚 Círculo de Cura: cura quem estiver no círculo | ☀️ Bênção do General: cura leve e buff pro trio |
+| Knight | Espada em arco; pesado atordoa e empurra | 📣 Provocar: inimigos focam o knight, ele ganha escudo | 🌀 Giro do General: puxa inimigos, gira forte, empurra, atordoa e ganha escudo |
+| Arqueiro | Flecha em linha reta; pesada explode em área | 🎯 Flecha Marcante: área marcada recebe +60% de dano | 🌧️ Chuva de Flechas: dano forte contínuo e desacelera quem estiver dentro |
+| Healer | Raio de luz; pesado cura o trio ao acertar | 💚 Círculo de Cura: cura quem estiver no círculo | ☀️ Bênção do General: cura forte, escudo, buff e levanta caídos |
+
+## Stamina e combos de pulo
+
+- Ataque leve: 10 de stamina. Pesado: 32. Rolar: 30. Pular: 24. Correr drena.
+  Macaco paga metade no rolar e menos no pulo (passiva Agilidade).
+- **Pulo + leve:** golpe mergulhante — knight avança cortando, arqueiro/healer
+  atiram mais rápido e forte do alto.
+- **Pulo + pesado:** queda especial por vocação, uma vez por pulo:
+  - Knight: ☄️ Queda do Meteoro — pouso em área que atordoa.
+  - Arqueiro: 🏹 Leque Celeste — 5 flechas em leque perfurantes.
+  - Healer: ☀️ Nova Radiante — dano ao redor e cura no trio.
 
 Skill de área entra em modo foco: tempo desacelera, círculo tracejado mostra
 exatamente onde vai cair, ataque confirma, B/Esc cancela.

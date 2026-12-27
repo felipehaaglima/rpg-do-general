@@ -86,14 +86,14 @@ const SKILLS = {
     description: "Skill 1 · controle: inimigos focam o knight, ele ganha escudo.",
   },
   whirlwind: {
-    name: "Giro de Aço",
+    name: "Giro do General",
     icon: "🌀",
     short: "Giro",
     color: "#dbeafe",
     mana: 24,
     cooldown: 8,
     aimed: false,
-    description: "Skill 2 · área: dano e empurrão ao redor do knight.",
+    description: "Skill 2 · área: puxa inimigos, gira forte, empurra e ganha escudo.",
   },
   mark: {
     name: "Flecha Marcante",
@@ -115,7 +115,7 @@ const SKILLS = {
     cooldown: 13,
     aimed: true,
     radius: 104,
-    description: "Skill 2 · área: dano contínuo no círculo escolhido.",
+    description: "Skill 2 · área: chuva forte que também desacelera quem estiver dentro.",
   },
   healArea: {
     name: "Círculo de Cura",
@@ -136,7 +136,7 @@ const SKILLS = {
     mana: 28,
     cooldown: 16,
     aimed: false,
-    description: "Skill 2 · suporte: cura leve e buff pro trio inteiro.",
+    description: "Skill 2 · suporte: cura forte, escudo, buff e levanta caídos.",
   },
 };
 
@@ -317,6 +317,7 @@ function createMember(recipe, index) {
     facing: -Math.PI / 2,
     attackTimer: 0,
     attackAnim: 0,
+    airAttackUsed: false,
     moving: false,
     hurtTimer: 0,
     rollTimer: 0,
@@ -475,6 +476,8 @@ function createEnemy(type, x, y) {
     windup: 0,
     hurtTimer: 0,
     markedUntil: 0,
+    stunUntil: 0,
+    slowUntil: 0,
     tauntedBy: null,
     tauntUntil: 0,
     bossPhase: 1,
@@ -622,51 +625,124 @@ function performBasicAttack(member, heavy = false, charge = 0) {
   const data = CLASSES[member.classId];
   if (member.hp <= 0 || member.attackTimer > 0) return;
 
-  const staminaCost = heavy ? 24 : 10;
+  const airborne = member.role === "main" && member.z > 24;
+  if (airborne && member.airAttackUsed) return;
+
+  const staminaCost = heavy ? 32 : 10;
   if (member.role === "main") {
     if (member.stamina < staminaCost) {
-      toast("Sem stamina.");
+      addFloater(member.x, member.y - 56, "sem stamina", "#e8b84b");
+      playTone(170, 0.07, "square", 0.025);
       return;
     }
     member.stamina -= staminaCost;
   }
+  if (airborne) member.airAttackUsed = true;
 
-  member.attackTimer = data.attackCooldown * (heavy ? 1.55 : 1);
-  member.attackAnim = 0.24;
-  if (member.role === "main") playTone(heavy ? 220 : 330, 0.07, "triangle", 0.035);
+  member.attackTimer = data.attackCooldown * (heavy ? 1.7 : 1);
+  member.attackAnim = heavy ? 0.34 : 0.24;
+  if (member.role === "main") playTone(heavy ? 190 : 330, heavy ? 0.14 : 0.07, "triangle", heavy ? 0.06 : 0.035);
   const buff = state.time < member.buffUntil ? 1.25 : 1;
   const companionScale = member.role === "main" ? 1 : CONFIG.companionBasicDamageScale;
-  const damage = (heavy ? data.heavyDamage : data.lightDamage) * (1 + charge * 0.9) * buff * companionScale;
+  // Pesado bate bem mais forte; no ar, o golpe ganha bônus de queda.
+  const damage = (heavy ? data.heavyDamage * 1.35 : data.lightDamage)
+    * (1 + charge * 1.1) * (airborne ? (heavy ? 1.45 : 1.25) : 1) * buff * companionScale;
   const direction = { x: Math.cos(member.facing), y: Math.sin(member.facing) };
 
+  // Combo de pulo + pesado: cada vocação tem sua queda especial.
+  if (airborne && heavy) {
+    member.vz = Math.min(member.vz, -260); // despenca
+    if (member.classId === "knight") {
+      // Queda do Meteoro: pouso em área que atordoa.
+      const impact = { x: member.x + direction.x * 54, y: member.y + direction.y * 54 };
+      addEffect({ kind: "ring", x: impact.x, y: impact.y, radius: 118, color: "#dbeafe", life: 0.42, maxLife: 0.42 });
+      addFloater(member.x, member.y - 70, "☄️ Queda do Meteoro", "#dbeafe", 18);
+      for (const enemy of aliveEnemies()) {
+        if (Math.hypot(enemy.x - impact.x, enemy.y - impact.y) <= 118 + enemy.radius) {
+          damageEnemy(enemy, damage, member);
+          if (enemy.type !== "boss") enemy.stunUntil = state.time + 1.1;
+        }
+      }
+      state.shake = Math.max(state.shake, 7);
+      state.hitstop = Math.max(state.hitstop, 0.06);
+      burst(impact.x, impact.y, "#dbeafe", 36, 300);
+      return;
+    }
+    if (member.classId === "archer") {
+      // Leque Celeste: 5 flechas em leque do alto.
+      addFloater(member.x, member.y - 70, "🏹 Leque Celeste", "#8ee6a0", 18);
+      for (let i = -2; i <= 2; i++) {
+        const angle = member.facing + i * 0.17;
+        state.projectiles.push({
+          x: member.x, y: member.y - member.z * 0.4,
+          vx: Math.cos(angle) * data.projectileSpeed * 1.1,
+          vy: Math.sin(angle) * data.projectileSpeed * 1.1,
+          radius: 7, damage: damage * 0.62, friendly: true, owner: member,
+          color: member.accent, life: 1.1, pierce: true,
+        });
+      }
+      return;
+    }
+    // Nova Radiante do healer: dano ao redor e cura no trio.
+    addEffect({ kind: "ring", x: member.x, y: member.y, radius: 132, color: "#ffd166", life: 0.45, maxLife: 0.45 });
+    addFloater(member.x, member.y - 70, "☀️ Nova Radiante", "#ffd166", 18);
+    for (const enemy of aliveEnemies()) {
+      if (dist(member, enemy) <= 132 + enemy.radius) damageEnemy(enemy, damage, member);
+    }
+    for (const ally of aliveParty()) healMember(ally, 18);
+    state.shake = Math.max(state.shake, 4);
+    return;
+  }
+
   if (data.projectileSpeed > 0) {
+    // Combo de pulo + leve: tiro mergulhante, mais rápido e forte.
+    const speed = data.projectileSpeed * (airborne ? 1.35 : 1);
     state.projectiles.push({
       x: member.x + direction.x * 26,
-      y: member.y + direction.y * 26,
-      vx: direction.x * data.projectileSpeed,
-      vy: direction.y * data.projectileSpeed,
-      radius: heavy ? 8 : 6,
+      y: member.y + direction.y * 26 - (airborne ? member.z * 0.4 : 0),
+      vx: direction.x * speed,
+      vy: direction.y * speed,
+      radius: heavy ? 10 : 6,
       damage,
       friendly: true,
       owner: member,
       color: member.accent,
       life: 1.15,
       pierce: heavy,
+      // Pesado de cada vocação faz algo a mais ao acertar:
+      explosive: heavy && member.classId === "archer", // flecha explode em área
+      healOnHit: heavy && member.classId === "healer", // raio cura o trio
     });
+    if (airborne) addFloater(member.x, member.y - 70, member.classId === "archer" ? "🏹 Tiro Mergulhante" : "✨ Raio Mergulhante", member.accent, 16);
   } else {
-    const reach = data.range + (heavy ? 24 : 0);
+    // Knight: leve em arco; pesado é pancada que atordoa; no ar, corte mergulhante avança.
+    if (airborne) {
+      member.x += direction.x * 74;
+      member.y += direction.y * 74;
+      member.vz = Math.min(member.vz, -180);
+      addFloater(member.x, member.y - 70, "🗡️ Corte Mergulhante", "#dbeafe", 16);
+    }
+    const reach = data.range + (heavy ? 34 : 0) + (airborne ? 22 : 0);
     let hitAny = false;
     for (const enemy of aliveEnemies()) {
       const toEnemy = normalize(enemy.x - member.x, enemy.y - member.y);
       const facingDot = toEnemy.x * direction.x + toEnemy.y * direction.y;
-      if (dist(member, enemy) <= reach + enemy.radius && facingDot > 0.25) {
+      if (dist(member, enemy) <= reach + enemy.radius && facingDot > (heavy ? -0.1 : 0.25)) {
         damageEnemy(enemy, damage, member);
+        if (heavy && enemy.type !== "boss") enemy.stunUntil = state.time + 0.85;
+        const push = normalize(enemy.x - member.x, enemy.y - member.y);
+        enemy.x += push.x * (heavy ? 34 : 8);
+        enemy.y += push.y * (heavy ? 34 : 8);
         hitAny = true;
       }
     }
-    addEffect({ kind: "arc", x: member.x, y: member.y, radius: reach, facing: member.facing, color: member.accent, life: 0.18, maxLife: 0.18 });
-    burst(member.x + direction.x * reach * 0.65, member.y + direction.y * reach * 0.65, member.accent, hitAny ? 16 : 6, 190);
-    if (hitAny && heavy) state.hitstop = Math.max(state.hitstop, 0.04);
+    addEffect({ kind: "arc", x: member.x, y: member.y, radius: reach, facing: member.facing, color: heavy ? "#e8b84b" : member.accent, life: heavy ? 0.3 : 0.18, maxLife: heavy ? 0.3 : 0.18 });
+    burst(member.x + direction.x * reach * 0.65, member.y + direction.y * reach * 0.65, member.accent, hitAny ? (heavy ? 30 : 16) : 6, heavy ? 300 : 190);
+    if (hitAny && heavy) {
+      state.hitstop = Math.max(state.hitstop, 0.065);
+      state.shake = Math.max(state.shake, 6);
+      playTone(120, 0.16, "sawtooth", 0.05);
+    }
   }
 }
 
@@ -742,11 +818,28 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   }
 
   if (skillId === "whirlwind") {
+    // Puxa quem está perto, gira forte, empurra pra longe e ganha escudo.
     for (const enemy of aliveEnemies()) {
-      if (dist(member, enemy) <= 118 + enemy.radius) damageEnemy(enemy, 42, member, { skill: true });
+      const d = dist(member, enemy);
+      if (d <= 190 + enemy.radius && enemy.type !== "boss") {
+        const pull = normalize(member.x - enemy.x, member.y - enemy.y);
+        enemy.x += pull.x * Math.max(0, d - 92);
+        enemy.y += pull.y * Math.max(0, d - 92);
+      }
     }
-    burst(member.x, member.y, "#dbeafe", 42, 300);
-    state.shake = Math.max(state.shake, 4);
+    for (const enemy of aliveEnemies()) {
+      if (dist(member, enemy) <= 132 + enemy.radius) {
+        damageEnemy(enemy, 68, member, { skill: true });
+        const push = normalize(enemy.x - member.x, enemy.y - member.y);
+        enemy.x += push.x * 46;
+        enemy.y += push.y * 46;
+        if (enemy.type !== "boss") enemy.stunUntil = state.time + 0.6;
+      }
+    }
+    member.shield += 40;
+    burst(member.x, member.y, "#dbeafe", 56, 340);
+    state.shake = Math.max(state.shake, 7);
+    state.hitstop = Math.max(state.hitstop, 0.05);
   }
 
   if (skillId === "mark") {
@@ -763,7 +856,7 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   }
 
   if (skillId === "arrowRain") {
-    state.zones.push({ kind: "arrowRain", x: targetX, y: targetY, radius: skill.radius, life: 3.2, tick: 0, owner: member });
+    state.zones.push({ kind: "arrowRain", x: targetX, y: targetY, radius: skill.radius + 18, life: 4.2, tick: 0, owner: member });
   }
 
   if (skillId === "healArea") {
@@ -776,11 +869,19 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   }
 
   if (skillId === "blessing") {
-    for (const ally of aliveParty()) {
-      ally.buffUntil = state.time + 8;
-      healMember(ally, 24);
+    for (const ally of state.party) {
+      ally.buffUntil = state.time + 10;
+      ally.shield += 35;
+      if (ally.hp <= 0) {
+        ally.hp = Math.round(ally.maxHp * 0.35);
+        ally.downed = false;
+        addFloater(ally.x, ally.y - 58, "levantou!", "#fff7cc", 18);
+      } else {
+        healMember(ally, 42);
+      }
     }
-    burst(member.x, member.y, "#fff7cc", 46, 280);
+    burst(member.x, member.y, "#fff7cc", 60, 320);
+    state.shake = Math.max(state.shake, 3);
   }
 }
 
@@ -792,7 +893,8 @@ function updateZones(dt) {
       zone.tick = 0.45;
       for (const enemy of aliveEnemies()) {
         if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) <= zone.radius + enemy.radius) {
-          damageEnemy(enemy, 13, zone.owner, { skill: true });
+          damageEnemy(enemy, 19, zone.owner, { skill: true });
+          enemy.slowUntil = state.time + 0.8;
         }
       }
       burst(zone.x + rand(-zone.radius, zone.radius) * 0.7, zone.y + rand(-zone.radius, zone.radius) * 0.7, "#dcfce7", 8, 120);
@@ -1010,6 +1112,7 @@ function updateEnemies(dt) {
   if (state.mode !== "playing") return;
 
   for (const enemy of aliveEnemies()) {
+    if (state.time < enemy.stunUntil) continue;
     const target = enemyTarget(enemy);
     if (!target) continue;
     enemy.facing = angleTo(enemy, target);
@@ -1057,10 +1160,11 @@ function updateEnemies(dt) {
     }
 
     const desiredRange = enemy.type === "shaman" ? 255 : enemy.range;
+    const speedScale = state.time < enemy.slowUntil ? 0.45 : 1;
     if (distance > desiredRange) {
       const direction = normalize(target.x - enemy.x, target.y - enemy.y);
-      enemy.x += direction.x * enemy.speed * dt;
-      enemy.y += direction.y * enemy.speed * dt;
+      enemy.x += direction.x * enemy.speed * speedScale * dt;
+      enemy.y += direction.y * enemy.speed * speedScale * dt;
     } else if (enemy.type === "shaman" && distance < 165) {
       const direction = normalize(enemy.x - target.x, enemy.y - target.y);
       enemy.x += direction.x * enemy.speed * 0.75 * dt;
@@ -1098,6 +1202,21 @@ function updateProjectiles(dt) {
       for (const enemy of aliveEnemies()) {
         if (Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y) <= projectile.radius + enemy.radius) {
           damageEnemy(enemy, projectile.damage, projectile.owner || mainCharacter());
+          if (projectile.explosive) {
+            addEffect({ kind: "ring", x: projectile.x, y: projectile.y, radius: 86, color: "#8ee6a0", life: 0.36, maxLife: 0.36 });
+            burst(projectile.x, projectile.y, "#8ee6a0", 30, 280);
+            state.shake = Math.max(state.shake, 5);
+            for (const other of aliveEnemies()) {
+              if (other !== enemy && Math.hypot(other.x - projectile.x, other.y - projectile.y) <= 86 + other.radius) {
+                damageEnemy(other, projectile.damage * 0.55, projectile.owner);
+              }
+            }
+            projectile.life = 0;
+          }
+          if (projectile.healOnHit) {
+            for (const ally of aliveParty()) healMember(ally, 12);
+            projectile.healOnHit = false;
+          }
           if (!projectile.pierce) projectile.life = 0;
           break;
         }
@@ -1387,12 +1506,20 @@ function releaseHeavyCharge() {
 function actionJump() {
   const main = mainCharacter();
   if (!main || main.hp <= 0 || main.z > 0) return;
-  main.vz = 620;
+  const jumpCost = main.factionId === "monkey" ? 14 : 24;
+  if (main.stamina < jumpCost) {
+    addFloater(main.x, main.y - 56, "sem stamina", "#e8b84b");
+    return;
+  }
+  main.stamina -= jumpCost;
+  main.vz = 640;
+  main.airAttackUsed = false;
+  burst(main.x, main.y + 18, "#d8d3c3", 8, 110);
 }
 
 function actionRoll() {
   const main = mainCharacter();
-  const rollCost = main?.factionId === "monkey" ? 9 : 18;
+  const rollCost = main?.factionId === "monkey" ? 15 : 30;
   if (!main || main.hp <= 0 || main.rollTimer > 0 || main.stamina < rollCost) return;
   const move = currentMoveVector();
   main.rollDirection = move.x || move.y ? move : { x: Math.cos(main.facing), y: Math.sin(main.facing) };
@@ -1464,8 +1591,8 @@ function updatePlayer(dt) {
     const sprintScale = sprinting && main.stamina > 0 && (move.x || move.y) ? 1.45 : 1;
     main.x += move.x * speed * sprintScale * dt;
     main.y += move.y * speed * sprintScale * dt;
-    if (sprintScale > 1) main.stamina = clamp(main.stamina - 24 * dt, 0, 100);
-    else main.stamina = clamp(main.stamina + 22 * dt, 0, 100);
+    if (sprintScale > 1) main.stamina = clamp(main.stamina - 32 * dt, 0, 100);
+    else main.stamina = clamp(main.stamina + 19 * dt, 0, 100);
   }
 
   main.moving = Boolean(move.x || move.y) || main.rollTimer > 0;
@@ -2014,7 +2141,10 @@ function drawCharacter(entity, isEnemy = false) {
     ctx.font = "18px system-ui";
     ctx.fillText("🎯", entity.x, y - bodyR - 52);
   }
-  if (isEnemy && entity.windup > 0) {
+  if (isEnemy && state.time < entity.stunUntil) {
+    ctx.font = "20px system-ui";
+    ctx.fillText("💫", entity.x, y - bodyR - 58);
+  } else if (isEnemy && entity.windup > 0) {
     ctx.font = "24px system-ui";
     ctx.fillText("❗", entity.x, y - bodyR - 58);
   }
