@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>RPG do General — Protótipo da Arena</title>
+  <meta name="theme-color" content="#10131c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,30 +17,39 @@
     <section id="stage" aria-label="Arena do protótipo">
       <canvas id="game" width="960" height="540"></canvas>
 
-      <!-- Menu inicial: a classe do general define quais contratados entram no trio. -->
+      <!-- Menu inicial: facção do general (o trio inteiro é da mesma facção) + classe. -->
       <div id="menu" class="overlay">
         <div class="panel">
           <p class="eyebrow">Protótipo jogável · browser · offline</p>
           <h1>RPG do General</h1>
-          <p class="subtitle">Você movimenta o general e comanda as skills dos dois contratados.</p>
+          <p class="subtitle">Você movimenta o general e comanda as skills dos dois contratados. O trio inteiro é da <strong>mesma facção</strong>: guerreiro só contrata gente do próprio povo.</p>
+          <div class="faction-grid" role="group" aria-label="Facção do general">
+            <button class="faction-card selected" data-faction="human"><span>🧑</span>Humano</button>
+            <button class="faction-card" data-faction="orc"><span>👹</span>Orc</button>
+            <button class="faction-card" data-faction="monkey"><span>🐒</span>Macaco</button>
+            <button class="faction-card" data-faction="elf"><span>🧝</span>Elfo</button>
+            <button class="faction-card" data-faction="dwarf"><span>🧔</span>Anão</button>
+            <button class="faction-card" data-faction="draconian"><span>🐉</span>Draconiano</button>
+          </div>
           <div class="class-grid">
             <button class="class-card" data-class="knight">
               <span class="class-icon">🛡️</span>
               <strong>Knight</strong>
-              <small>Você segura a linha.<br>Contrata arqueira + healer.</small>
+              <small>Você segura a linha.<br>Contrata arqueiro + healer da facção.</small>
             </button>
             <button class="class-card" data-class="archer">
               <span class="class-icon">🏹</span>
               <strong>Arqueiro</strong>
-              <small>Você bate de longe.<br>Contrata knight + healer.</small>
+              <small>Você bate de longe.<br>Contrata knight + healer da facção.</small>
             </button>
             <button class="class-card" data-class="healer">
               <span class="class-icon">✨</span>
               <strong>Healer</strong>
-              <small>Você sustenta o trio.<br>Contrata knight + arqueira.</small>
+              <small>Você sustenta o trio.<br>Contrata knight + arqueiro da facção.</small>
             </button>
           </div>
           <p class="hint">Teclado/mouse, touch e controle Xbox funcionam. No controle, aperte A para começar com Knight.</p>
+          <button id="fullscreen-menu" class="primary">⛶ Jogar em tela cheia</button>
         </div>
       </div>
 
@@ -51,6 +66,57 @@
       </div>
 
       <div id="toast" class="hidden" role="status"></div>
+      <button id="fullscreen-btn" aria-label="Tela cheia" title="Tela cheia">⛶</button>
+      <button id="settings-btn" aria-label="Controles" title="Controles">⚙️</button>
+
+      <!-- Menu de controles: modo, touch, teclado e controle, salvo no aparelho. -->
+      <div id="settings" class="overlay hidden">
+        <div class="panel settings-panel">
+          <p class="eyebrow">Controles</p>
+          <h2>Definir controle</h2>
+
+          <div class="setting-row">
+            <label for="set-mode">Modo</label>
+            <select id="set-mode">
+              <option value="auto">Automático</option>
+              <option value="touch">Touch</option>
+              <option value="keyboard">Teclado + mouse</option>
+              <option value="gamepad">Controle</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="set-autoaim">Mira automática (touch)</label>
+            <input id="set-autoaim" type="checkbox" checked>
+          </div>
+          <div class="setting-row">
+            <label for="set-vibrate">Vibrar ao apanhar</label>
+            <input id="set-vibrate" type="checkbox" checked>
+          </div>
+          <div class="setting-row">
+            <label for="set-touch-size">Tamanho dos botões</label>
+            <input id="set-touch-size" type="range" min="75" max="135" step="5" value="100">
+          </div>
+          <div class="setting-row">
+            <label for="set-touch-opacity">Opacidade dos botões</label>
+            <input id="set-touch-opacity" type="range" min="35" max="100" step="5" value="85">
+          </div>
+          <div class="setting-row">
+            <label for="set-lefty">Botões do lado esquerdo</label>
+            <input id="set-lefty" type="checkbox">
+          </div>
+
+          <h3>Teclado</h3>
+          <p class="hint">Clique numa ação e aperte a tecla nova. Esc cancela.</p>
+          <div id="key-bindings" class="bindings"></div>
+
+          <h3>Controle</h3>
+          <p class="hint">Clique numa ação e aperte o botão novo no controle.</p>
+          <div id="pad-bindings" class="bindings"></div>
+
+          <button id="settings-reset">Voltar ao padrão</button>
+          <button id="settings-close" class="primary">Fechar</button>
+        </div>
+      </div>
 
       <!-- Controles touch: aparecem em telas de toque ou quando o jogador toca na tela. -->
       <div id="touch-controls" aria-hidden="true">

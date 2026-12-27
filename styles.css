@@ -50,6 +50,103 @@ canvas {
   height: 100%;
 }
 
+/* Tela cheia de verdade: sem barra do navegador, palco ocupa tudo. */
+#stage:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+
+#settings-btn {
+  position: absolute;
+  top: 10px;
+  right: 62px;
+  z-index: 7;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(10, 13, 22, 0.65);
+  font-size: 19px;
+  line-height: 1;
+}
+
+.settings-panel { text-align: left; width: min(560px, 96%); }
+.settings-panel h2, .settings-panel .eyebrow { text-align: center; }
+.settings-panel h3 { margin: 18px 0 4px; }
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  font-weight: 650;
+}
+.setting-row select {
+  background: #242b40;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.setting-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--gold); }
+.setting-row input[type="range"] { width: 170px; accent-color: var(--gold); }
+.bindings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bindings button { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; font-size: 13px; }
+.bindings button b { color: var(--gold); }
+.bindings button.capturing { border-color: var(--gold); background: #4a3d1c; }
+
+/* Tamanho/opacidade/lado dos controles touch, definidos no menu ⚙️. */
+#touch-buttons {
+  transform: scale(var(--touch-scale, 1));
+  transform-origin: bottom right;
+  opacity: var(--touch-opacity, 0.85);
+}
+#joystick { opacity: var(--touch-opacity, 0.85); }
+body.lefty #joystick { left: auto; right: 22px; }
+body.lefty #touch-buttons { right: auto; left: 14px; transform-origin: bottom left; }
+
+#fullscreen-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 7;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(10, 13, 22, 0.65);
+  font-size: 19px;
+  line-height: 1;
+}
+
+.faction-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+
+.faction-card {
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  padding: 10px 4px;
+  font-size: 13px;
+  background: linear-gradient(160deg, #2b3552, #1b2133);
+}
+
+.faction-card span { font-size: 24px; }
+.faction-card.selected {
+  border-color: var(--gold);
+  outline: 2px solid rgba(232, 184, 75, 0.55);
+  background: linear-gradient(160deg, #4a3d1c, #2a2413);
+}
+
 footer {
   width: min(1180px, 100%);
   display: flex;
@@ -211,13 +308,13 @@ body.touch #stage {
   right: 14px;
   bottom: 16px;
   display: grid;
-  grid-template-columns: repeat(4, 58px);
+  grid-template-columns: repeat(4, 52px);
   gap: 8px;
   pointer-events: auto;
 }
 
 #touch-buttons button {
-  min-height: 52px;
+  min-height: 48px;
   padding: 6px 4px;
   border-radius: 50%;
   background: rgba(20, 25, 40, 0.72);
@@ -247,7 +344,8 @@ body.touch #stage {
   .class-grid { grid-template-columns: 1fr; }
   .class-card { min-height: 92px; }
   .class-icon { font-size: 30px; }
-  #touch-buttons { grid-template-columns: repeat(4, 50px); }
-  #touch-buttons button { min-height: 46px; font-size: 11px; }
-  #joystick { width: 112px; height: 112px; left: 14px; bottom: 18px; }
+  #touch-buttons { grid-template-columns: repeat(4, 48px); }
+  #touch-buttons button { min-height: 44px; font-size: 11px; }
+  #joystick { width: 104px; height: 104px; left: 14px; bottom: 16px; }
+  .faction-grid { grid-template-columns: repeat(3, 1fr); }
 }

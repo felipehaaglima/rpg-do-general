@@ -46,7 +46,7 @@ São 6 skills acessíveis sem abrir menu: 2 suas, 2 de cada contratado.
 - Contratado se posiciona pela classe: knight na frente provocando, arqueiro mantendo distância e linha de visão, healer atrás do principal.
 - Proposta: ataque básico automático com cooldown próprio; skill só sai quando você manda. Assim eles participam sem roubar suas decisões.
 - IA desvia do básico e sai de área telegrafada simples, mas não joga por você. Dificuldade vem do boss, não de companheiro suicida.
-- Classes combinam livremente com facções: elfo arqueiro, anão knight, macaco healer, orc berserker, draconiano mago elemental etc. Facção dá passiva e preço; classe dá função e as 2 skills.
+- **Regra de facção (decidida em 27/12): guerreiro só pode ter no time pessoas da própria facção.** O general escolhe sua facção e só contrata guerreiros dela — nada de trio misto. Dentro da facção, as classes combinam livremente: elfo arqueiro, anão knight, macaco healer, orc berserker, draconiano mago elemental etc. Facção dá passiva e preço; classe dá função e as 2 skills.
 - Sinergias entre skills são o coração do combo: knight provoca e junta os mobs, arqueiro marca o alvo, principal solta área; healer prende com raiz, draconiano sopra fogo.
 
 ## Morte, corações e monetização

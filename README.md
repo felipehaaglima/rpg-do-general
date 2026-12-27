@@ -4,6 +4,10 @@ Protótipo jogável no browser para testar a ideia central:
 
 - Você movimenta só o general.
 - Dois guerreiros contratados lutam ao lado com IA simples de posicionamento.
+- **Regra de facção:** guerreiro só contrata gente da própria facção. Você escolhe a facção do general no menu (humano, orc, macaco, elfo, anão ou draconiano) e o trio inteiro é dela, cada facção com vida/velocidade próprias.
+- **Tela cheia:** botão ⛶ no canto ou "Jogar em tela cheia" no menu; no celular, começar a partida já entra em tela cheia e trava em paisagem.
+- **Menu de controles (⚙️):** modo (automático/touch/teclado/controle), mira automática no touch, vibração, tamanho/opacidade/lado dos botões touch e remapeamento de teclado e controle, salvo no aparelho.
+- **IA dos contratados:** formação estável atrás do general, knight entre o general e a ameaça, arqueiro/healer recuando de mob colado, foco no mesmo alvo e separação para não empilhar.
 - Cada personagem tem 2 skills; você comanda as 6 sem abrir menu.
 - Skill de área entra em modo foco: o tempo desacelera, você mira, confirma com ataque e o controle volta ao general.
 - 3 ondas, boss com área telegrafada, ferreiro NPC que cura, corações e anúncio fake ao morrer.
@@ -86,7 +90,7 @@ No começo de `game.js`:
 - `CONFIG` — velocidade do modo foco, corações iniciais e nome do boss
 - `CLASSES` — vida, velocidade, dano e skills de knight/arqueiro/healer
 - `SKILLS` — mana, cooldown, raio e descrição das magias
-- `PARTY_RECIPES` — quem acompanha cada classe de general
+- `FACTIONS` e `COMPANION_CLASSES` — facções (vida/velocidade/nomes) e classes dos contratados
 - `createEnemy` — vida, dano e velocidade dos mobs/boss
 - `spawnWave` — composição das 3 ondas
 

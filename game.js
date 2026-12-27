@@ -128,24 +128,35 @@ const SKILLS = {
   },
 };
 
-// Quem acompanha o general depende da classe escolhida no menu.
-const PARTY_RECIPES = {
-  knight: [
-    { name: "Você", faction: "Humano", classId: "knight", role: "main" },
-    { name: "Lia", faction: "Elfa", classId: "archer", role: "companion" },
-    { name: "Niko", faction: "Macaco", classId: "healer", role: "companion" },
-  ],
-  archer: [
-    { name: "Você", faction: "Humano", classId: "archer", role: "main" },
-    { name: "Borin", faction: "Anão", classId: "knight", role: "companion" },
-    { name: "Lia", faction: "Elfa", classId: "healer", role: "companion" },
-  ],
-  healer: [
-    { name: "Você", faction: "Humano", classId: "healer", role: "main" },
-    { name: "Borin", faction: "Anão", classId: "knight", role: "companion" },
-    { name: "Lia", faction: "Elfa", classId: "archer", role: "companion" },
-  ],
+// Facções: regra do jogo — guerreiro só contrata gente da própria facção.
+// O trio inteiro nasce da facção escolhida no menu; as classes se complementam.
+const FACTIONS = {
+  human:     { label: "Humano",     icon: "🧑", hpMul: 1.0,  speedMul: 1.0,  names: ["Lia", "Niko"] },
+  orc:       { label: "Orc",        icon: "👹", hpMul: 1.15, speedMul: 0.92, names: ["Ghor", "Urzha"] },
+  monkey:    { label: "Macaco",     icon: "🐒", hpMul: 0.92, speedMul: 1.12, names: ["Kiko", "Bento"] },
+  elf:       { label: "Elfo",       icon: "🧝", hpMul: 0.95, speedMul: 1.05, names: ["Lia", "Thalor"] },
+  dwarf:     { label: "Anão",       icon: "🧔", hpMul: 1.2,  speedMul: 0.88, names: ["Borin", "Hilda"] },
+  draconian: { label: "Draconiano", icon: "🐉", hpMul: 1.08, speedMul: 0.97, names: ["Kael", "Syrra"] },
 };
+
+// Classes dos dois contratados conforme a classe do general.
+const COMPANION_CLASSES = {
+  knight: ["archer", "healer"],
+  archer: ["knight", "healer"],
+  healer: ["knight", "archer"],
+};
+
+let selectedFaction = "human";
+
+function buildParty(generalClass, factionId) {
+  const faction = FACTIONS[factionId] || FACTIONS.human;
+  const [first, second] = COMPANION_CLASSES[generalClass];
+  return [
+    { name: "Você", faction: faction.label, factionId, classId: generalClass, role: "main" },
+    { name: faction.names[0], faction: faction.label, factionId, classId: first, role: "companion" },
+    { name: faction.names[1], faction: faction.label, factionId, classId: second, role: "companion" },
+  ];
+}
 
 const state = {
   mode: "menu", // menu | prep | playing | dead | victory
@@ -164,6 +175,7 @@ const state = {
   messageUntil: 0,
   shake: 0,
   paused: false,
+  formationFacing: -Math.PI / 2, // direção da formação, gira devagar (IA calma)
 };
 
 const npc = {
@@ -259,10 +271,14 @@ function nearestEnemy(from, maxDistance = Infinity) {
 // ---------- criação do trio e das ondas ----------
 function createMember(recipe, index) {
   const data = CLASSES[recipe.classId];
+  const faction = FACTIONS[recipe.factionId] || FACTIONS.human;
+  const maxHp = Math.round(data.hp * faction.hpMul);
   return {
     id: `party-${index}`,
     name: recipe.name,
     faction: recipe.faction,
+    factionId: recipe.factionId,
+    speedMul: faction.speedMul,
     classId: recipe.classId,
     role: recipe.role,
     x: W / 2 - 90 + index * 90,
@@ -270,8 +286,8 @@ function createMember(recipe, index) {
     z: 0,
     vz: 0,
     radius: 22,
-    hp: data.hp,
-    maxHp: data.hp,
+    hp: maxHp,
+    maxHp,
     mana: 100,
     maxMana: 100,
     stamina: 100,
@@ -284,13 +300,15 @@ function createMember(recipe, index) {
     buffUntil: 0,
     downed: false,
     skillCooldowns: [0, 0],
+    vx: 0,
+    vy: 0,
     color: data.color,
     accent: data.accent,
   };
 }
 
-function startGame(generalClass) {
-  state.party = PARTY_RECIPES[generalClass].map(createMember);
+function startGame(generalClass, factionId = selectedFaction) {
+  state.party = buildParty(generalClass, factionId).map(createMember);
   state.enemies = [];
   state.projectiles = [];
   state.particles = [];
@@ -304,7 +322,9 @@ function startGame(generalClass) {
   state.paused = false;
   document.getElementById("menu").classList.add("hidden");
   document.getElementById("death").classList.add("hidden");
-  toast("Fale com o ferreiro com F/X ou aperte Enter para começar a onda 1.", 4.5);
+  toast(document.body.classList.contains("touch")
+    ? "Toque em Leve para começar a onda 1."
+    : "Fale com o ferreiro com F/X ou aperte Enter para começar a onda 1.", 4.5);
 }
 
 function createEnemy(type, x, y) {
@@ -431,6 +451,7 @@ function damageParty(member, amount) {
   member.hp -= remaining;
   member.hurtTimer = 0.2;
   state.shake = Math.max(state.shake, member.role === "main" ? 5 : 2);
+  if (member.role === "main" && settings.vibrate) navigator.vibrate?.(35);
   addFloater(member.x, member.y - 44, `-${Math.round(amount)}`, "#ff9a9a");
   burst(member.x, member.y, "#d95d5d", 9, 170);
 
@@ -705,55 +726,106 @@ function updateTimers(dt) {
   }
 }
 
+// IA dos contratados: formação estável ao redor do general, sem correria.
+// - A formação gira devagar atrás do general, não a cada mudança de mira.
+// - Knight fica entre o general e o inimigo mais próximo dele, com coleira.
+// - Arqueiro/healer mantêm distância e recuam se um mob encostar.
+// - Todos focam o mesmo alvo do general e se separam para não empilhar.
 function companionAnchor(member, index) {
   const main = mainCharacter();
-  const back = { x: -Math.cos(main.facing), y: -Math.sin(main.facing) };
+  const facing = state.formationFacing;
+  const back = { x: -Math.cos(facing), y: -Math.sin(facing) };
   const side = { x: -back.y, y: back.x };
   const sideSign = index === 1 ? -1 : 1;
 
   if (member.classId === "knight") {
-    const target = nearestEnemy(member);
-    if (target) {
-      const direction = normalize(member.x - target.x, member.y - target.y);
-      return { x: target.x + direction.x * 62, y: target.y + direction.y * 62 };
+    const threat = nearestEnemy(main, 340);
+    if (threat) {
+      // Ponto entre o general e a ameaça, um pouco à frente dele.
+      const direction = normalize(threat.x - main.x, threat.y - main.y);
+      return { x: main.x + direction.x * 78, y: main.y + direction.y * 78 };
     }
-    return { x: main.x - back.x * 72 + side.x * 42 * sideSign, y: main.y - back.y * 72 + side.y * 42 * sideSign };
+    return { x: main.x - back.x * 66 + side.x * 46 * sideSign, y: main.y - back.y * 66 + side.y * 46 * sideSign };
   }
 
-  const distanceBack = member.classId === "healer" ? 118 : 96;
+  const distanceBack = member.classId === "healer" ? 104 : 88;
   return {
-    x: main.x + back.x * distanceBack + side.x * 72 * sideSign,
-    y: main.y + back.y * distanceBack + side.y * 72 * sideSign,
+    x: main.x + back.x * distanceBack + side.x * 64 * sideSign,
+    y: main.y + back.y * distanceBack + side.y * 64 * sideSign,
   };
 }
 
 function updateCompanions(dt) {
+  const main = mainCharacter();
+  if (!main) return;
+
+  // Formação acompanha a direção do general com atraso suave.
+  let angleDiff = main.facing - state.formationFacing;
+  while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+  while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+  state.formationFacing += angleDiff * Math.min(1, dt * 2.2);
+
+  // Alvo compartilhado: o inimigo mais perto do general.
+  const focusTarget = nearestEnemy(main, 520);
+
   state.party.slice(1).forEach((member, companionIndex) => {
     if (member.hp <= 0) return;
     const index = companionIndex + 1;
     const anchor = companionAnchor(member, index);
-    const toAnchor = { x: anchor.x - member.x, y: anchor.y - member.y };
-    const distance = Math.hypot(toAnchor.x, toAnchor.y);
+    let desired = { x: anchor.x - member.x, y: anchor.y - member.y };
+    const anchorDistance = Math.hypot(desired.x, desired.y);
 
-    // Sai de área vermelha simples: a IA não pode ser suicida.
+    // Sai de área vermelha: a IA não pode ser suicida.
     const danger = state.telegraphs.find((t) => Math.hypot(member.x - t.x, member.y - t.y) < t.radius + 18);
-    let move = normalize(toAnchor.x, toAnchor.y);
-    if (danger) move = normalize(member.x - danger.x, member.y - danger.y);
-    else if (distance < 18) move = { x: 0, y: 0 };
+    if (danger) {
+      const away = normalize(member.x - danger.x, member.y - danger.y);
+      desired = { x: away.x * 220, y: away.y * 220 };
+    } else if (member.classId !== "knight") {
+      // Arqueiro/healer recuam se um mob encostar neles.
+      const close = nearestEnemy(member, 132);
+      if (close) {
+        const away = normalize(member.x - close.x, member.y - close.y);
+        desired = { x: desired.x + away.x * 170, y: desired.y + away.y * 170 };
+      }
+    }
 
-    const speed = CLASSES[member.classId].speed * (state.time < member.buffUntil ? 1.15 : 1);
-    member.x += move.x * speed * dt;
-    member.y += move.y * speed * dt;
+    // Separação: ninguém fica em cima do outro.
+    for (const other of state.party) {
+      if (other === member || other.hp <= 0) continue;
+      const d = dist(member, other);
+      if (d > 0 && d < 54) {
+        const push = normalize(member.x - other.x, member.y - other.y);
+        desired.x += push.x * (54 - d) * 2.4;
+        desired.y += push.y * (54 - d) * 2.4;
+      }
+    }
+
+    // Movimento com aceleração e freio ao chegar (chegar = parar, não orbitar).
+    const maxSpeed = CLASSES[member.classId].speed * member.speedMul * (state.time < member.buffUntil ? 1.15 : 1);
+    const desiredDistance = Math.hypot(desired.x, desired.y);
+    const targetSpeed = danger ? maxSpeed : maxSpeed * clamp(anchorDistance / 90, 0, 1);
+    const desiredVelocity = desiredDistance > 4
+      ? { x: (desired.x / desiredDistance) * targetSpeed, y: (desired.y / desiredDistance) * targetSpeed }
+      : { x: 0, y: 0 };
+    const blend = Math.min(1, dt * 6);
+    member.vx += (desiredVelocity.x - member.vx) * blend;
+    member.vy += (desiredVelocity.y - member.vy) * blend;
+    member.x += member.vx * dt;
+    member.y += member.vy * dt;
     keepInArena(member);
 
-    const target = nearestEnemy(member, CLASSES[member.classId].range + 70);
+    // Ataque básico automático no alvo compartilhado, se estiver no alcance.
+    const range = CLASSES[member.classId].range;
+    const target = focusTarget && dist(member, focusTarget) <= range + focusTarget.radius + 30
+      ? focusTarget
+      : nearestEnemy(member, range + 40);
     if (target) {
       member.facing = angleTo(member, target);
-      if (state.mode === "playing" && dist(member, target) <= CLASSES[member.classId].range + target.radius) {
+      if (state.mode === "playing" && dist(member, target) <= range + target.radius) {
         performBasicAttack(member, false);
       }
-    } else if (move.x || move.y) {
-      member.facing = Math.atan2(move.y, move.x);
+    } else if (Math.hypot(member.vx, member.vy) > 24) {
+      member.facing = Math.atan2(member.vy, member.vx);
     }
   });
 }
@@ -899,6 +971,117 @@ function updateParticles(dt) {
   state.floaters = state.floaters.filter((f) => f.life > 0);
 }
 
+
+// ---------- configurações de controle (menu ⚙️, salvo no aparelho) ----------
+const DEFAULT_SETTINGS = {
+  mode: "auto", // auto | touch | keyboard | gamepad
+  autoAim: true,
+  vibrate: true,
+  touchSize: 100,
+  touchOpacity: 85,
+  lefty: false,
+  keys: { light: "j", heavy: "k", jump: " ", roll: "shift", interact: "f", skill1: "q", skill2: "e", mod1: "1", mod2: "2" },
+  pad: { light: 5, heavy: 7, roll: 1, jump: 0, skill1: 2, skill2: 3, mod1: 4, mod2: 6 },
+};
+const KEY_LABELS = { light: "Ataque leve", heavy: "Ataque pesado", jump: "Pular", roll: "Rolar/correr", interact: "Interagir", skill1: "Skill 1", skill2: "Skill 2", mod1: "Segurar p/ contratado 1", mod2: "Segurar p/ contratado 2" };
+const PAD_LABELS = { light: "Ataque leve", heavy: "Ataque pesado", roll: "Rolar/correr", jump: "Pular", skill1: "Skill 1", skill2: "Skill 2", mod1: "Segurar p/ contratado 1", mod2: "Segurar p/ contratado 2" };
+const PAD_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Select", "Start", "L3", "R3", "↑", "↓", "←", "→"];
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("rpg-general-settings-v1") || "{}");
+    return {
+      ...DEFAULT_SETTINGS, ...saved,
+      keys: { ...DEFAULT_SETTINGS.keys, ...(saved.keys || {}) },
+      pad: { ...DEFAULT_SETTINGS.pad, ...(saved.pad || {}) },
+    };
+  } catch {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+}
+let settings = loadSettings();
+let capturing = null; // { kind: "keys" | "pad", action }
+
+function saveSettings() {
+  try { localStorage.setItem("rpg-general-settings-v1", JSON.stringify(settings)); } catch {}
+}
+
+function applySettings() {
+  document.documentElement.style.setProperty("--touch-scale", settings.touchSize / 100);
+  document.documentElement.style.setProperty("--touch-opacity", settings.touchOpacity / 100);
+  document.body.classList.toggle("lefty", settings.lefty);
+  if (settings.mode === "touch") document.body.classList.add("touch");
+  if (settings.mode === "keyboard" || settings.mode === "gamepad") document.body.classList.remove("touch");
+}
+
+function keyName(key) {
+  return key === " " ? "Espaço" : key === "shift" ? "Shift" : key.toUpperCase();
+}
+
+function renderBindings() {
+  const keyBox = document.getElementById("key-bindings");
+  keyBox.innerHTML = "";
+  for (const [action, label] of Object.entries(KEY_LABELS)) {
+    const button = document.createElement("button");
+    button.innerHTML = `<span>${label}</span><b>${capturing?.kind === "keys" && capturing.action === action ? "aperte..." : keyName(settings.keys[action])}</b>`;
+    button.classList.toggle("capturing", capturing?.kind === "keys" && capturing.action === action);
+    button.addEventListener("click", () => { capturing = { kind: "keys", action }; renderBindings(); });
+    keyBox.appendChild(button);
+  }
+  const padBox = document.getElementById("pad-bindings");
+  padBox.innerHTML = "";
+  for (const [action, label] of Object.entries(PAD_LABELS)) {
+    const button = document.createElement("button");
+    button.innerHTML = `<span>${label}</span><b>${capturing?.kind === "pad" && capturing.action === action ? "aperte..." : PAD_NAMES[settings.pad[action]] || settings.pad[action]}</b>`;
+    button.classList.toggle("capturing", capturing?.kind === "pad" && capturing.action === action);
+    button.addEventListener("click", () => { capturing = { kind: "pad", action }; renderBindings(); });
+    padBox.appendChild(button);
+  }
+}
+
+function syncSettingsUi() {
+  document.getElementById("set-mode").value = settings.mode;
+  document.getElementById("set-autoaim").checked = settings.autoAim;
+  document.getElementById("set-vibrate").checked = settings.vibrate;
+  document.getElementById("set-touch-size").value = settings.touchSize;
+  document.getElementById("set-touch-opacity").value = settings.touchOpacity;
+  document.getElementById("set-lefty").checked = settings.lefty;
+  renderBindings();
+}
+
+function setupSettings() {
+  const panel = document.getElementById("settings");
+  document.getElementById("settings-btn").addEventListener("click", () => {
+    syncSettingsUi();
+    panel.classList.remove("hidden");
+    state.paused = true;
+  });
+  document.getElementById("settings-close").addEventListener("click", () => {
+    panel.classList.add("hidden");
+    capturing = null;
+    state.paused = false;
+  });
+  document.getElementById("settings-reset").addEventListener("click", () => {
+    settings = structuredClone(DEFAULT_SETTINGS);
+    saveSettings();
+    applySettings();
+    syncSettingsUi();
+  });
+  const bind = (id, event, apply) => document.getElementById(id).addEventListener(event, (e) => {
+    apply(e.target);
+    saveSettings();
+    applySettings();
+  });
+  bind("set-mode", "change", (el) => settings.mode = el.value);
+  bind("set-autoaim", "change", (el) => settings.autoAim = el.checked);
+  bind("set-vibrate", "change", (el) => settings.vibrate = el.checked);
+  bind("set-touch-size", "input", (el) => settings.touchSize = Number(el.value));
+  bind("set-touch-opacity", "input", (el) => settings.touchOpacity = Number(el.value));
+  bind("set-lefty", "change", (el) => settings.lefty = el.checked);
+  applySettings();
+}
+setupSettings();
+
 // ---------- entrada: teclado, mouse, touch e controle ----------
 function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
@@ -937,8 +1120,21 @@ canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) event.preventDefault();
+
+  // Remapeando no menu ⚙️: a próxima tecla vira o novo botão da ação.
+  if (capturing?.kind === "keys") {
+    if (key !== "escape") {
+      settings.keys[capturing.action] = key;
+      saveSettings();
+    }
+    capturing = null;
+    renderBindings();
+    return;
+  }
+
   if (event.repeat) return;
   input.keys.add(key);
+  const keys = settings.keys;
 
   if (key === "p" || key === "escape") {
     if (state.focus) cancelFocus();
@@ -946,15 +1142,17 @@ window.addEventListener("keydown", (event) => {
   }
   if (key === "r" && state.mode === "victory") location.reload();
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
-  if (key === "f") interact();
-  if (key === " ") actionJump();
-  if (key === "shift") actionRoll();
+  if (key === keys.interact) interact();
+  if (key === keys.jump) actionJump();
+  if (key === keys.roll) actionRoll();
+  if (key === keys.light) actionLight();
+  if (key === keys.heavy) { startHeavyCharge(); setTimeout(releaseHeavyCharge, 180); }
 
-  // Q/E = skills do general. Segurar 1 ou 2 transforma Q/E nas skills do contratado.
-  if (key === "q" || key === "e") {
-    const skillIndex = key === "q" ? 0 : 1;
-    if (input.keys.has("1")) tryUseSkill(1, skillIndex);
-    else if (input.keys.has("2")) tryUseSkill(2, skillIndex);
+  // Skill 1/2 do general; segurar o modificador transforma nas skills do contratado.
+  if (key === keys.skill1 || key === keys.skill2) {
+    const skillIndex = key === keys.skill1 ? 0 : 1;
+    if (input.keys.has(keys.mod1)) tryUseSkill(1, skillIndex);
+    else if (input.keys.has(keys.mod2)) tryUseSkill(2, skillIndex);
     else tryUseSkill(0, skillIndex);
   }
 });
@@ -963,9 +1161,41 @@ window.addEventListener("keyup", (event) => {
   input.keys.delete(event.key.toLowerCase());
 });
 
-document.querySelectorAll(".class-card").forEach((button) => {
-  button.addEventListener("click", () => startGame(button.dataset.class));
+document.querySelectorAll(".faction-card").forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedFaction = button.dataset.faction;
+    document.querySelectorAll(".faction-card").forEach((card) =>
+      card.classList.toggle("selected", card === button));
+  });
 });
+
+document.querySelectorAll(".class-card").forEach((button) => {
+  button.addEventListener("click", () => {
+    // No celular, começar já entra em tela cheia (some a barra do navegador).
+    if (document.body.classList.contains("touch")) enterFullscreen();
+    startGame(button.dataset.class);
+  });
+});
+
+// Tela cheia: Fullscreen API + travar em paisagem quando o aparelho permite.
+async function enterFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.getElementById("stage").requestFullscreen({ navigationUI: "hide" });
+    }
+    await screen.orientation?.lock?.("landscape").catch(() => {});
+  } catch {
+    toast("Este navegador não liberou tela cheia. No iPhone, adicione à Tela de Início.");
+  }
+}
+
+async function toggleFullscreen() {
+  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+  else await enterFullscreen();
+}
+
+document.getElementById("fullscreen-btn").addEventListener("click", toggleFullscreen);
+document.getElementById("fullscreen-menu").addEventListener("click", enterFullscreen);
 
 function actionLight() {
   if (state.focus) return confirmFocus();
@@ -1037,8 +1267,8 @@ function updatePlayer(dt) {
 
   const move = currentMoveVector();
   const gamepad = navigator.getGamepads?.()[0];
-  const sprinting = input.keys.has("shift") || gamepad?.buttons[1]?.pressed;
-  const speed = CLASSES[main.classId].speed * (state.time < main.buffUntil ? 1.15 : 1);
+  const sprinting = input.keys.has(settings.keys.roll) || gamepad?.buttons[settings.pad.roll]?.pressed;
+  const speed = CLASSES[main.classId].speed * main.speedMul * (state.time < main.buffUntil ? 1.15 : 1);
 
   if (main.rollTimer > 0) {
     main.x += main.rollDirection.x * 520 * dt;
@@ -1062,37 +1292,53 @@ function updatePlayer(dt) {
     }
   } else if (!document.body.classList.contains("touch")) {
     main.facing = Math.atan2(input.mouse.y - main.y, input.mouse.x - main.x);
+  } else if (settings.autoAim && nearestEnemy(main, 460)) {
+    main.facing = angleTo(main, nearestEnemy(main, 460));
   } else if (move.x || move.y) {
     main.facing = Math.atan2(move.y, move.x);
   }
 }
 
-// Mapeamento padrão Xbox: A0 B1 X2 Y3 LB4 RB5 LT6 RT7.
+// Controle: mapeamento definido no menu ⚙️ (padrão Xbox: A0 B1 X2 Y3 LB4 RB5 LT6 RT7).
 function pollGamepad() {
   const gamepad = navigator.getGamepads?.()[0];
   if (!gamepad) return;
   const pressed = gamepad.buttons.map((button) => button.pressed || button.value > 0.45);
   const justPressed = (index) => pressed[index] && !input.gamepadPrevious[index];
   const justReleased = (index) => !pressed[index] && input.gamepadPrevious[index];
+  const pad = settings.pad;
 
-  if (state.mode === "menu" && justPressed(0)) startGame("knight");
-  if (state.mode === "prep" && justPressed(0)) spawnWave(state.wave + 1);
+  // Remapeando no menu ⚙️: o próximo botão apertado vira o novo botão da ação.
+  if (capturing?.kind === "pad") {
+    const button = pressed.findIndex((isPressed, index) => isPressed && !input.gamepadPrevious[index]);
+    if (button >= 0) {
+      settings.pad[capturing.action] = button;
+      saveSettings();
+      capturing = null;
+      renderBindings();
+    }
+    input.gamepadPrevious = pressed;
+    return;
+  }
 
-  if (justPressed(5)) actionLight(); // RB
-  if (justPressed(7)) startHeavyCharge(); // RT
-  if (justReleased(7)) releaseHeavyCharge();
-  if (justPressed(1)) { // B
+  if (state.mode === "menu" && justPressed(pad.jump)) startGame("knight");
+  if (state.mode === "prep" && justPressed(pad.jump)) spawnWave(state.wave + 1);
+
+  if (justPressed(pad.light)) actionLight();
+  if (justPressed(pad.heavy)) startHeavyCharge();
+  if (justReleased(pad.heavy)) releaseHeavyCharge();
+  if (justPressed(pad.roll)) {
     if (state.focus) cancelFocus();
     else actionRoll();
   }
-  if (justPressed(0) && state.mode === "playing") actionJump(); // A
+  if (justPressed(pad.jump) && state.mode === "playing") actionJump();
 
-  // X/Y: sem modificador = general; LB = contratado 1; LT = contratado 2.
-  for (const [button, skillIndex] of [[2, 0], [3, 1]]) {
+  // Skill 1/2: sem modificador = general; mod1 = contratado 1; mod2 = contratado 2.
+  for (const [button, skillIndex] of [[pad.skill1, 0], [pad.skill2, 1]]) {
     if (!justPressed(button)) continue;
-    if (pressed[4]) tryUseSkill(1, skillIndex);
-    else if (pressed[6]) tryUseSkill(2, skillIndex);
-    else if (button === 2 && state.mode === "prep") interact();
+    if (pressed[pad.mod1]) tryUseSkill(1, skillIndex);
+    else if (pressed[pad.mod2]) tryUseSkill(2, skillIndex);
+    else if (skillIndex === 0 && state.mode === "prep") interact();
     else tryUseSkill(0, skillIndex);
   }
 
@@ -1410,6 +1656,8 @@ function drawHud() {
   }
 
   // Skills na parte inferior: X/Y do general e dos dois contratados.
+  // No touch os botões na tela já cumprem esse papel, então a barra some.
+  if (!document.body.classList.contains("touch")) {
   const labels = ["X", "Y", "LB+X", "LB+Y", "LT+X", "LT+Y"];
   let slot = 0;
   state.party.forEach((member, memberIndex) => {
@@ -1436,6 +1684,7 @@ function drawHud() {
       slot++;
     });
   });
+  }
 
   if (state.mode === "prep") {
     ctx.textAlign = "center";
@@ -1443,7 +1692,10 @@ function drawHud() {
     ctx.fillStyle = "#fff";
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
     ctx.lineWidth = 5;
-    const text = state.wave === 0 ? "Enter / A para começar a onda 1" : `Enter / A para onda ${state.wave + 1}`;
+    const touch = document.body.classList.contains("touch");
+    const text = touch
+      ? `Toque em Leve para a onda ${state.wave + 1}`
+      : state.wave === 0 ? "Enter / A para começar a onda 1" : `Enter / A para onda ${state.wave + 1}`;
     ctx.strokeText(text, W / 2, 112);
     ctx.fillText(text, W / 2, 112);
   }
