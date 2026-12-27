@@ -87,3 +87,13 @@ Pulo bem timed (alto) escapa dos golpes de chão.
   cura 40% do trio.
 - **Conquistas** e **save** no aparelho: trio, ouro, rank, poções e contrato
   continuam ao reabrir o link; escolher classe no menu começa jogo novo.
+
+## Classes novas e inimigos novos
+
+- 🔮 **Mago:** ❄️ Nova de Gelo (congela/desacelera área) · ☄️ Meteoro (dano enorme em área).
+- 🗡️ **Ladino:** 🧪 Lâmina Venenosa (veneno contínuo + marca) · 🌪️ Dança das
+  Lâminas (área ao redor, intocável durante).
+- 🐺 **Lobo:** rápido, chega junto. 🏹 **Goblin Arqueiro:** atira de longe e recua.
+  🛡️ **Orc Escudeiro:** bloqueia 70% do dano frontal — bate pelas costas ou usa área.
+- Contrato Difícil: ondas ganham reforço e o boss vira **Groth, o Devorador de
+  Bandeiras**, mais rápido e invocando lobos na fase 2.

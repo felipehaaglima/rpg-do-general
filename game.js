@@ -72,6 +72,34 @@ const CLASSES = {
     accent: "#fff7cc",
     skills: ["healArea", "blessing"],
   },
+  mage: {
+    label: "Mago",
+    icon: "🔮",
+    hp: 92,
+    speed: 224,
+    range: 320,
+    lightDamage: 16,
+    heavyDamage: 34,
+    attackCooldown: 0.52,
+    projectileSpeed: 500,
+    color: "#b07fe8",
+    accent: "#e5d4ff",
+    skills: ["frostNova", "meteor"],
+  },
+  rogue: {
+    label: "Ladino",
+    icon: "🗡️",
+    hp: 108,
+    speed: 268,
+    range: 52,
+    lightDamage: 14,
+    heavyDamage: 30,
+    attackCooldown: 0.28,
+    projectileSpeed: 0,
+    color: "#9aa7b8",
+    accent: "#e2e8f0",
+    skills: ["venom", "bladeDance"],
+  },
 };
 
 const SKILLS = {
@@ -138,6 +166,26 @@ const SKILLS = {
     aimed: false,
     description: "Skill 2 · suporte: cura forte, escudo, buff e levanta caídos.",
   },
+  frostNova: {
+    name: "Nova de Gelo", icon: "❄️", short: "Gelo", color: "#a5f3fc",
+    mana: 20, cooldown: 9, aimed: true, radius: 104,
+    description: "Skill 1 · controle: congela e desacelera a área.",
+  },
+  meteor: {
+    name: "Meteoro", icon: "☄️", short: "Meteoro", color: "#fda4af",
+    mana: 36, cooldown: 15, aimed: true, radius: 122,
+    description: "Skill 2 · área: dano enorme no círculo, com tremida.",
+  },
+  venom: {
+    name: "Lâmina Venenosa", icon: "🧪", short: "Veneno", color: "#a3e635",
+    mana: 16, cooldown: 8, aimed: true, radius: 84,
+    description: "Skill 1 · controle: veneno contínuo e marca na área.",
+  },
+  bladeDance: {
+    name: "Dança das Lâminas", icon: "🌪️", short: "Dança", color: "#e2e8f0",
+    mana: 28, cooldown: 13, aimed: false,
+    description: "Skill 2 · área: gira cortando tudo ao redor e fica intocável por instantes.",
+  },
 };
 
 // Facções: regra do jogo — guerreiro só contrata gente da própria facção.
@@ -156,6 +204,8 @@ const COMPANION_CLASSES = {
   knight: ["archer", "healer"],
   archer: ["knight", "healer"],
   healer: ["knight", "archer"],
+  mage: ["knight", "rogue"],
+  rogue: ["knight", "mage"],
 };
 
 let selectedFaction = "human";
@@ -521,7 +571,7 @@ const VILLAGE = {
 
 function setupVillage() {
   const faction = FACTIONS[state.factionId];
-  const classes = ["knight", "archer", "healer", state.generalClass === "knight" ? "archer" : "knight"];
+  const classes = ["knight", "mage", "rogue", "healer"];
   const spots = [
     { x: W / 2 - 170, y: 300 }, { x: W / 2 - 60, y: 390 },
     { x: W / 2 + 70, y: 390 }, { x: W / 2 + 180, y: 300 },
@@ -620,6 +670,9 @@ function createEnemy(type, x, y) {
     goblin: { name: "Goblin", hp: 72, speed: 118, radius: 20, damage: 13, range: 48, color: "#78c850", icon: "👺" },
     orc: { name: "Orc Brutal", hp: 145, speed: 88, radius: 27, damage: 22, range: 62, color: "#4d9b57", icon: "👹" },
     shaman: { name: "Xamã Orc", hp: 82, speed: 92, radius: 21, damage: 16, range: 300, color: "#b07fe8", icon: "🔮" },
+    wolf: { name: "Lobo", hp: 58, speed: 168, radius: 19, damage: 15, range: 46, color: "#9aa7b8", icon: "🐺" },
+    goblinArcher: { name: "Goblin Arqueiro", hp: 66, speed: 104, radius: 20, damage: 14, range: 310, color: "#a3e635", icon: "🏹" },
+    shieldOrc: { name: "Orc Escudeiro", hp: 230, speed: 66, radius: 30, damage: 20, range: 62, color: "#5b8c5a", icon: "🛡️" },
     boss: { name: CONFIG.bossName, hp: 760, speed: 76, radius: 48, damage: 34, range: 92, color: "#d95d5d", icon: "👹" },
   }[type];
 
@@ -670,21 +723,28 @@ function spawnWave(wave) {
   if (wave === 1) {
     state.enemies = [
       createEnemy("goblin", W / 2 - 190, 150),
-      createEnemy("goblin", W / 2, 118),
+      createEnemy("wolf", W / 2, 118),
       createEnemy("goblin", W / 2 + 190, 150),
     ];
-    toast("Onda 1: goblins. Teste RB/RT e as skills dos contratados.");
+    if (state.contractTier >= 2) state.enemies.push(createEnemy("goblinArcher", W / 2 + 260, 120));
+    toast("Onda 1: goblins e um lobo rápido. Teste RB/RT e as skills dos contratados.");
   } else if (wave === 2) {
     state.enemies = [
-      createEnemy("orc", W / 2 - 230, 155),
+      createEnemy("shieldOrc", W / 2 - 230, 155),
       createEnemy("shaman", W / 2, 112),
       createEnemy("orc", W / 2 + 230, 155),
-      createEnemy("goblin", W / 2 + 90, 205),
+      createEnemy("goblinArcher", W / 2 + 90, 205),
     ];
-    toast("Onda 2: orcs e um xamã. Cuidado com os projéteis roxos.");
+    if (state.contractTier >= 3) state.enemies.push(createEnemy("wolf", W / 2 - 90, 215));
+    toast("Onda 2: escudeiro bloqueia de frente — bate pelas costas ou usa área.");
   } else if (wave === 3) {
-    state.enemies = [createEnemy("boss", W / 2, 150)];
-    toast("👹 Groth, o Quebra-Bandeiras. Lê o vermelho, rola, e pune quando ele cansar.");
+    const boss = createEnemy("boss", W / 2, 150);
+    if (state.contractTier >= 3) {
+      boss.name = "Groth, o Devorador de Bandeiras";
+      boss.speed = 88;
+    }
+    state.enemies = [boss];
+    toast(`👹 ${boss.name}. Lê o vermelho, rola, e pune quando ele cansar.`);
   }
 
   // Contratado caído levanta no começo da próxima onda com 35% de vida.
@@ -736,7 +796,15 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
   if (source?.factionId === "elf" && Math.random() < 0.15) { multiplier *= 1.6; critical = true; } // Olho élfico
   if (enemy.type === "boss" && state.time < enemy.tiredUntil) multiplier *= 1.5; // janela de punição
   if (options.skill && source?.level) multiplier *= memberDamageScale(source);
-  const finalAmount = Math.round(amount * multiplier);
+  let finalAmount = Math.round(amount * multiplier);
+  if (enemy.type === "shieldOrc" && source) {
+    const toSource = normalize(source.x - enemy.x, source.y - enemy.y);
+    const frontal = toSource.x * Math.cos(enemy.facing) + toSource.y * Math.sin(enemy.facing) > 0.45;
+    if (frontal) {
+      finalAmount = Math.round(finalAmount * 0.3);
+      addFloater(enemy.x, enemy.y - enemy.radius - 30, "🛡️ bloqueou", "#cbd5e1", 14);
+    }
+  }
   enemy.hp -= finalAmount;
   enemy.hurtTimer = 0.16;
   addFloater(enemy.x + rand(-12, 12), enemy.y - enemy.radius - 12,
@@ -754,7 +822,7 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
   if (enemy.hp <= 0) {
     burst(enemy.x, enemy.y, "#e8b84b", enemy.type === "boss" ? 70 : 24, 260);
     addFloater(enemy.x, enemy.y - 54, "derrotado", "#e8b84b");
-    const killXp = { goblin: 8, orc: 14, shaman: 12, boss: 50 }[enemy.type] || 8;
+    const killXp = { goblin: 8, orc: 14, shaman: 12, wolf: 10, goblinArcher: 12, shieldOrc: 20, boss: 50 }[enemy.type] || 8;
     for (const member of state.party) if (member.hp > 0) gainXp(member, killXp);
     if (enemy.type === "boss") {
       state.gold += 40;
@@ -1059,6 +1127,53 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
     }
   }
 
+  if (skillId === "frostNova") {
+    for (const enemy of aliveEnemies()) {
+      if (Math.hypot(enemy.x - targetX, enemy.y - targetY) <= skill.radius + enemy.radius) {
+        damageEnemy(enemy, 24, member, { skill: true });
+        enemy.slowUntil = state.time + 3;
+        if (enemy.type !== "boss") enemy.stunUntil = state.time + 0.9;
+      }
+    }
+    burst(targetX, targetY, "#a5f3fc", 44, 280);
+  }
+
+  if (skillId === "meteor") {
+    for (const enemy of aliveEnemies()) {
+      if (Math.hypot(enemy.x - targetX, enemy.y - targetY) <= skill.radius + enemy.radius) {
+        damageEnemy(enemy, 88, member, { skill: true });
+        if (enemy.type !== "boss") enemy.stunUntil = state.time + 0.7;
+      }
+    }
+    burst(targetX, targetY, "#fda4af", 70, 380);
+    state.shake = Math.max(state.shake, 10);
+    state.hitstop = Math.max(state.hitstop, 0.07);
+  }
+
+  if (skillId === "venom") {
+    state.zones.push({ kind: "venom", x: targetX, y: targetY, radius: skill.radius, life: 4, tick: 0, owner: member });
+    for (const enemy of aliveEnemies()) {
+      if (Math.hypot(enemy.x - targetX, enemy.y - targetY) <= skill.radius + enemy.radius) {
+        enemy.markedUntil = state.time + 4;
+      }
+    }
+    burst(targetX, targetY, "#a3e635", 34, 240);
+  }
+
+  if (skillId === "bladeDance") {
+    member.rollTimer = Math.max(member.rollTimer, 0.7); // intocável durante a dança
+    for (const enemy of aliveEnemies()) {
+      if (dist(member, enemy) <= 126 + enemy.radius) {
+        damageEnemy(enemy, 58, member, { skill: true });
+        const push = normalize(enemy.x - member.x, enemy.y - member.y);
+        enemy.x += push.x * 30;
+        enemy.y += push.y * 30;
+      }
+    }
+    burst(member.x, member.y, "#e2e8f0", 54, 340);
+    state.shake = Math.max(state.shake, 5);
+  }
+
   if (skillId === "blessing") {
     for (const ally of state.party) {
       ally.buffUntil = state.time + 10;
@@ -1084,7 +1199,7 @@ function updateZones(dt) {
       zone.tick = 0.45;
       for (const enemy of aliveEnemies()) {
         if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) <= zone.radius + enemy.radius) {
-          damageEnemy(enemy, 19, zone.owner, { skill: true });
+          damageEnemy(enemy, zone.kind === "venom" ? 9 : 19, zone.owner, { skill: true });
           enemy.slowUntil = state.time + 0.8;
         }
       }
@@ -1339,8 +1454,9 @@ function updateBoss(enemy, target, distance, dt) {
     playTone(90, 0.5, "sawtooth", 0.09);
     if (!enemy.summoned) {
       enemy.summoned = true;
-      state.enemies.push(createEnemy("goblin", enemy.x - 130, enemy.y + 30));
-      state.enemies.push(createEnemy("goblin", enemy.x + 130, enemy.y + 30));
+      const summon = state.contractTier >= 3 ? "wolf" : "goblin";
+      state.enemies.push(createEnemy(summon, enemy.x - 130, enemy.y + 30));
+      state.enemies.push(createEnemy(summon, enemy.x + 130, enemy.y + 30));
     }
     enemy.bossState = "chase";
     enemy.bossTimer = 1.0;
@@ -1548,7 +1664,7 @@ function updateEnemies(dt) {
     if (enemy.windup > 0) {
       enemy.windup -= dt;
       if (enemy.windup <= 0) {
-        if (enemy.type === "shaman") {
+        if (enemy.type === "shaman" || enemy.type === "goblinArcher") {
           const direction = normalize(target.x - enemy.x, target.y - enemy.y);
           state.projectiles.push({
             x: enemy.x,
@@ -1569,13 +1685,13 @@ function updateEnemies(dt) {
       continue;
     }
 
-    const desiredRange = enemy.type === "shaman" ? 255 : enemy.range;
+    const desiredRange = enemy.type === "shaman" || enemy.type === "goblinArcher" ? 255 : enemy.range;
     const speedScale = state.time < enemy.slowUntil ? 0.45 : 1;
     if (distance > desiredRange) {
       const direction = normalize(target.x - enemy.x, target.y - enemy.y);
       enemy.x += direction.x * enemy.speed * speedScale * dt;
       enemy.y += direction.y * enemy.speed * speedScale * dt;
-    } else if (enemy.type === "shaman" && distance < 165) {
+    } else if ((enemy.type === "shaman" || enemy.type === "goblinArcher") && distance < 165) {
       const direction = normalize(enemy.x - target.x, enemy.y - target.y);
       enemy.x += direction.x * enemy.speed * 0.75 * dt;
       enemy.y += direction.y * enemy.speed * 0.75 * dt;
@@ -2611,14 +2727,25 @@ function drawCharacter(entity, isEnemy = false) {
     ctx.moveTo(handX + dirX * 8 + Math.cos(facing - 1.25) * bodyR * 0.78, handY + dirY * 8 + Math.sin(facing - 1.25) * bodyR * 0.78);
     ctx.lineTo(handX + dirX * 8 + Math.cos(facing + 1.25) * bodyR * 0.78, handY + dirY * 8 + Math.sin(facing + 1.25) * bodyR * 0.78);
     ctx.stroke();
-  } else if (entity.classId === "healer") {
+  } else if (entity.classId === "rogue") {
+    // Duas adagas curtas.
+    ctx.strokeStyle = "#e8edf5";
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(handX * side, handY);
+      ctx.lineTo(handX * side + Math.cos(weaponAngle + side * 0.5) * bodyR * 0.85,
+        handY + Math.sin(weaponAngle + side * 0.5) * bodyR * 0.85);
+      ctx.stroke();
+    }
+  } else if (entity.classId === "healer" || entity.classId === "mage") {
     ctx.strokeStyle = "#8a6a3a";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(handX, handY + bodyR * 0.55);
     ctx.lineTo(handX + dirX * 10, handY - bodyR * 1.05);
     ctx.stroke();
-    ctx.fillStyle = "#ffd166";
+    ctx.fillStyle = entity.classId === "mage" ? "#b07fe8" : "#ffd166";
     ctx.beginPath();
     ctx.arc(handX + dirX * 10, handY - bodyR * 1.12, 7 + Math.sin(state.time * 4) * 1.5, 0, Math.PI * 2);
     ctx.fill();
@@ -2696,8 +2823,9 @@ function drawNpc() {
 
 function drawZonesAndTelegraphs() {
   for (const zone of state.zones) {
-    ctx.fillStyle = zone.kind === "heal" ? "rgba(105,219,124,0.24)" : "rgba(220,252,231,0.20)";
-    ctx.strokeStyle = zone.kind === "heal" ? "#69db7c" : "#dcfce7";
+    ctx.fillStyle = zone.kind === "heal" ? "rgba(105,219,124,0.24)"
+      : zone.kind === "venom" ? "rgba(163,230,53,0.22)" : "rgba(220,252,231,0.20)";
+    ctx.strokeStyle = zone.kind === "heal" ? "#69db7c" : zone.kind === "venom" ? "#a3e635" : "#dcfce7";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
