@@ -15,6 +15,9 @@
  #search{width:100%;box-sizing:border-box;background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:11px 13px;font-size:16px;margin-bottom:8px}
  #models{width:100%;box-sizing:border-box;background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:8px;font-size:16px}
  #models option{padding:7px}
+ #toggle-picker{width:100%;background:transparent;color:#e8b84b;border:0;font-weight:900;font-size:16px;padding:4px 0 9px}
+ #picker.closed #picker-body{display:none}
+ #picker.closed{width:min(300px,96vw)}
  #actions{position:fixed;right:14px;bottom:230px;z-index:6;display:grid;gap:8px}
  #back{position:fixed;right:14px;top:12px;z-index:6;background:rgba(20,28,44,.9);color:#fff;border:1px solid #e8b84b;border-radius:999px;padding:9px 14px;text-decoration:none;font-weight:800}
  #stick{position:fixed;left:22px;bottom:230px;width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);z-index:6;touch-action:none}
@@ -29,9 +32,12 @@
 <div id="status">Carregando lobo…</div></div>
 <a id="back" href="./arena3d.html">← arena 3D</a>
 <div id="picker">
+ <button id="toggle-picker" type="button">▼ Fechar seleção</button>
+ <div id="picker-body">
  <div id="cats"></div>
  <input id="search" type="search" placeholder="🔎 Pesquisar modelo… ex.: lobo, knight, trex">
- <select id="models" size="6" aria-label="Escolher modelo 3D"></select>
+ <select id="models" size="5" aria-label="Escolher modelo 3D"></select>
+ </div>
 </div>
 <div id="actions"><button id="btn-atk">⚔️ Atacar</button><button id="btn-jump">⬆️ Pular</button><button id="btn-die">💀 Morrer</button></div>
 <div id="stick"><div id="knob"></div></div>
@@ -206,8 +212,17 @@ for(const cat of ["Todos","Heróis","Mobs","Bosses"]){
 searchEl.addEventListener("input",renderOptions);
 modelsEl.addEventListener("change",()=>{
  const o=modelsEl.selectedOptions[0];
- if(o)loadModel(o.value,o.dataset.label);
+ if(o){loadModel(o.value,o.dataset.label);setPicker(false);}
 });
+const picker=document.getElementById("picker");
+const toggle=document.getElementById("toggle-picker");
+function setPicker(open){
+ picker.classList.toggle("closed",!open);
+ toggle.textContent=open?"▼ Fechar seleção":"▲ Escolher modelo";
+ document.getElementById("actions").style.bottom=open?"250px":"76px";
+ document.getElementById("stick").style.bottom=open?"250px":"76px";
+}
+toggle.onclick=()=>setPicker(picker.classList.contains("closed"));
 renderOptions();
 modelsEl.value="animals_pack/Wolf";
 loadModel("animals_pack/Wolf","🐺 Lobo");
@@ -266,7 +281,8 @@ function frame(){
  player.rotation.y=facing;
  if(!dead&&performance.now()>busyUntil)
   play(moving?(running?["Gallop","Run","Walk"]:["Walk","Gallop"]):["Idle"],false);
- const goal=new THREE.Vector3(player.position.x,19,player.position.z+14.5);
+ const portrait=innerWidth<innerHeight;
+ const goal=new THREE.Vector3(player.position.x,portrait?13.5:19,player.position.z+(portrait?10.5:14.5));
  camera.position.lerp(goal,1-Math.pow(.0015,dt));
  camera.lookAt(player.position.x,.8,player.position.z-1.4);
  renderer.render(scene,camera);
