@@ -253,6 +253,7 @@ const state = {
   achievements: [],
   camera: { x: 0, y: 0 },
   dying: [],
+  mainTargetId: null,
   mapOpen: false,
 };
 
@@ -1263,6 +1264,15 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   }
 
   if (skillId === "bladeDance") {
+    const danceTarget = classTarget(member) || nearestEnemy(member);
+    if (danceTarget) {
+      burst(member.x, member.y, "#e2e8f0", 22, 240);
+      const dir = normalize(member.x - danceTarget.x, member.y - danceTarget.y);
+      member.x = danceTarget.x + dir.x * (danceTarget.radius + 34);
+      member.y = danceTarget.y + dir.y * (danceTarget.radius + 34);
+      member.facing = angleTo(member, danceTarget);
+      addFloater(member.x, member.y - 70, "🗡️ pra cima dele!", "#e2e8f0", 15);
+    }
     member.rollTimer = Math.max(member.rollTimer, 0.7); // intocável durante a dança
     for (const enemy of aliveEnemies()) {
       if (dist(member, enemy) <= 126 + enemy.radius) {
@@ -1406,6 +1416,35 @@ function updateTimers(dt) {
 // - Knight fica entre o general e o inimigo mais próximo dele, com coleira.
 // - Arqueiro/healer mantêm distância e recuam se um mob encostar.
 // - Todos focam o mesmo alvo do general e se separam para não empilhar.
+// Cada classe escolhe seu alvo do seu jeito.
+function classTarget(member) {
+  const main = mainCharacter();
+  const pool = aliveEnemies().filter((enemy) =>
+    (state.scene !== "region" || enemy.aggro)
+    && Math.hypot(enemy.x - main.x, enemy.y - main.y) <= 640);
+  if (!pool.length) return null;
+  const byDistToMain = [...pool].sort((a, b) => dist(a, main) - dist(b, main));
+  if (member.classId === "knight") return byDistToMain[0]; // ameaça mais perto do general
+  if (member.classId === "rogue") {
+    // Caça quem atira de longe; senão finaliza quem tá quase morrendo.
+    return pool.find((e) => e.type === "shaman" || e.type === "goblinArcher")
+      || [...pool].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+  }
+  if (member.classId === "archer") {
+    return pool.find((e) => state.time < e.markedUntil)
+      || [...pool].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+  }
+  if (member.classId === "mage") {
+    // Prefere o mob com mais vizinhos (área rende mais).
+    return [...pool].sort((a, b) => {
+      const near = (e) => pool.filter((o) => o !== e && dist(e, o) < 130).length;
+      return near(b) - near(a) || dist(a, main) - dist(b, main);
+    })[0];
+  }
+  return byDistToMain[0]; // healer bate no alvo do general
+}
+
+
 function companionAnchor(member, index) {
   const main = mainCharacter();
   const facing = state.formationFacing;
@@ -1413,13 +1452,25 @@ function companionAnchor(member, index) {
   const side = { x: -back.y, y: back.x };
   const sideSign = index === 1 ? -1 : 1;
 
+  const target = classTarget(member);
+  member.targetId = target?.id || null;
+  if (target && (member.classId === "knight" || member.classId === "rogue")) {
+    // Melee cola no alvo: knight de frente, ladino pelas costas.
+    const behind = member.classId === "rogue" ? -1 : 1;
+    const dir = normalize(target.x - main.x, target.y - main.y);
+    return {
+      x: target.x - dir.x * (target.radius + 30) * behind,
+      y: target.y - dir.y * (target.radius + 30) * behind,
+    };
+  }
+  if (target) {
+    // Ranged fica a distância de tiro do alvo, do lado do general.
+    const range = CLASSES[member.classId].range * 0.72;
+    const dir = normalize(member.x - target.x, member.y - target.y);
+    const point = { x: target.x + dir.x * range, y: target.y + dir.y * range };
+    if (Math.hypot(point.x - main.x, point.y - main.y) <= 380) return point;
+  }
   if (member.classId === "knight") {
-    const threat = nearestEnemy(main, 340);
-    if (threat) {
-      // Ponto entre o general e a ameaça, um pouco à frente dele.
-      const direction = normalize(threat.x - main.x, threat.y - main.y);
-      return { x: main.x + direction.x * 78, y: main.y + direction.y * 78 };
-    }
     return { x: main.x - back.x * 66 + side.x * 46 * sideSign, y: main.y - back.y * 66 + side.y * 46 * sideSign };
   }
 
@@ -1455,8 +1506,8 @@ function updateCompanions(dt) {
     if (danger) {
       const away = normalize(member.x - danger.x, member.y - danger.y);
       desired = { x: away.x * 220, y: away.y * 220 };
-    } else if (member.classId !== "knight") {
-      // Arqueiro/healer recuam se um mob encostar neles.
+    } else if (member.classId !== "knight" && member.classId !== "rogue") {
+      // Arqueiro/healer/mago recuam se um mob encostar neles.
       const close = nearestEnemy(member, 132);
       if (close) {
         const away = normalize(member.x - close.x, member.y - close.y);
@@ -1495,8 +1546,9 @@ function updateCompanions(dt) {
 
     // Ataque básico automático no alvo compartilhado, se estiver no alcance.
     const range = CLASSES[member.classId].range;
-    const target = focusTarget && dist(member, focusTarget) <= range + focusTarget.radius + 30
-      ? focusTarget
+    const classTgt = classTarget(member);
+    const target = classTgt && dist(member, classTgt) <= range + classTgt.radius + 30
+      ? classTgt
       : nearestEnemy(member, range + 40);
     if (target) {
       member.facing = angleTo(member, target);
@@ -3275,6 +3327,24 @@ function drawEffects() {
       ctx.stroke();
     }
   });
+
+  // Target do general: losango vermelho sobre o mob.
+  const mainTarget = aliveEnemies().find((e) => e.id === state.mainTargetId);
+  if (mainTarget) {
+    const bounce = Math.sin(state.time * 7) * 3;
+    ctx.fillStyle = "#ff5d5d";
+    ctx.save();
+    ctx.translate(mainTarget.x, mainTarget.y - mainTarget.radius - 30 + bounce);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-7, -7, 14, 14);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,93,93,0.75)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(mainTarget.x, mainTarget.y + mainTarget.radius * 0.86,
+      mainTarget.radius * 1.25, mainTarget.radius * 0.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Segurando LB/LT: anel roxo pulsante e seta no guerreiro selecionado.
   const selectedIndex = selectedCompanionIndex();
