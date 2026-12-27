@@ -1515,12 +1515,21 @@ function saveSettings() {
   try { localStorage.setItem("rpg-general-settings-v1", JSON.stringify(settings)); } catch {}
 }
 
+let lastInputKind = null; // "touch" | "keyboard" | "gamepad"
+function noteInput(kind) {
+  if (lastInputKind === kind) return;
+  lastInputKind = kind;
+  if (settings.mode !== "auto") return; // modo forçado no ⚙️ continua mandando
+  document.body.classList.toggle("touch", kind === "touch");
+}
+
 function applySettings() {
   document.documentElement.style.setProperty("--touch-scale", settings.touchSize / 100);
   document.documentElement.style.setProperty("--touch-opacity", settings.touchOpacity / 100);
   document.body.classList.toggle("lefty", settings.lefty);
   if (settings.mode === "touch") document.body.classList.add("touch");
   if (settings.mode === "keyboard" || settings.mode === "gamepad") document.body.classList.remove("touch");
+  if (settings.mode === "auto" && lastInputKind) document.body.classList.toggle("touch", lastInputKind === "touch");
 }
 
 function keyName(key) {
@@ -1623,12 +1632,14 @@ canvas.addEventListener("mousedown", (event) => {
   if (event.button === 2) startHeavyCharge();
 });
 
+window.addEventListener("pointerdown", (event) => { if (event.pointerType === "mouse" || event.pointerType === "pen") noteInput("keyboard"); });
 window.addEventListener("mouseup", (event) => {
   if (event.button === 2) releaseHeavyCharge();
 });
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
 window.addEventListener("keydown", (event) => {
+  noteInput("keyboard");
   const key = event.key.toLowerCase();
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) event.preventDefault();
 
@@ -1861,6 +1872,7 @@ function pollGamepad() {
   const gamepad = navigator.getGamepads?.()[0];
   if (!gamepad) return;
   const pressed = gamepad.buttons.map((button) => button.pressed || button.value > 0.45);
+  if (pressed.some(Boolean) || gamepad.axes.some((axis) => Math.abs(axis) > 0.35)) noteInput("gamepad");
   const justPressed = (index) => pressed[index] && !input.gamepadPrevious[index];
   const justReleased = (index) => !pressed[index] && input.gamepadPrevious[index];
   const pad = settings.pad;
@@ -1908,9 +1920,14 @@ function setupTouch() {
   const stick = document.getElementById("stick");
   let joystickId = null;
 
-  const enableTouch = () => document.body.classList.add("touch");
+  const enableTouch = () => {
+    if (settings.mode === "auto") noteInput("touch");
+    else if (settings.mode === "touch") document.body.classList.add("touch");
+  };
   window.addEventListener("touchstart", enableTouch, { passive: true });
-  if (window.matchMedia("(pointer: coarse)").matches) enableTouch();
+  if (window.matchMedia("(pointer: coarse)").matches && settings.mode === "auto" && !lastInputKind) {
+    document.body.classList.add("touch");
+  }
 
   joystick.addEventListener("pointerdown", (event) => {
     joystickId = event.pointerId;
