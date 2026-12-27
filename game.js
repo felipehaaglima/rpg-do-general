@@ -252,6 +252,7 @@ const state = {
   manaPotions: 1,
   achievements: [],
   camera: { x: 0, y: 0 },
+  dying: [],
   mapOpen: false,
 };
 
@@ -871,20 +872,20 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
     enemy.y += push.y * 10;
   }
 
-  if (enemy.hp <= 0) {
+  if (enemy.hp <= 0 && !enemy.deathCounted) {
+    enemy.deathCounted = true;
+    state.dying.push({ x: enemy.x, y: enemy.y, radius: enemy.radius, color: enemy.color,
+      icon: enemy.icon, name: enemy.name, t: 0, boss: enemy.type === "boss" });
     burst(enemy.x, enemy.y, "#e8b84b", enemy.type === "boss" ? 70 : 24, 260);
-    addFloater(enemy.x, enemy.y - 54, "derrotado", "#e8b84b");
+    playTone(196, 0.22, "triangle", 0.05);
     const killXp = { goblin: 8, orc: 14, shaman: 12, wolf: 10, goblinArcher: 12, shieldOrc: 20, boss: 50 }[enemy.type] || 8;
     for (const member of state.party) if (member.hp > 0) gainXp(member, killXp);
-    if (enemy.type === "boss") {
-      state.gold += 40;
-      addFloater(enemy.x, enemy.y - 82, "+40 ouro do boss", "#e8b84b", 18);
-      unlockAchievement("primeiro-boss", "Quebra-Bandeiras quebrado");
-    } else if (Math.random() < 0.35) {
-      const drop = 4 + Math.floor(Math.random() * 9);
-      state.gold += drop;
-      addFloater(enemy.x, enemy.y - 82, `+${drop} ouro`, "#e8b84b", 15);
-    }
+    addFloater(enemy.x, enemy.y - 58, `⭐ +${killXp} XP pra equipe`, "#8ee6a0", 16);
+    const drop = enemy.type === "boss" ? 40 : 4 + Math.floor(Math.random() * 9);
+    state.gold += drop;
+    addFloater(enemy.x, enemy.y - 84, `🪙 +${drop} ouro`, "#e8b84b", 16);
+    if (enemy.type === "boss") unlockAchievement("primeiro-boss", "Quebra-Bandeiras quebrado");
+    saveGame();
     if (aliveEnemies().length === 0 && state.mode === "playing" && state.scene === "arena") {
       setTimeout(nextWaveOrVictory, 650);
     }
@@ -1375,6 +1376,8 @@ function keepInArena(entity) {
 }
 
 function updateTimers(dt) {
+  for (const corpse of state.dying) corpse.t += dt;
+  state.dying = state.dying.filter((corpse) => corpse.t < 0.9);
   for (const member of state.party) {
     member.attackTimer = Math.max(0, member.attackTimer - dt);
     member.attackAnim = Math.max(0, (member.attackAnim || 0) - dt);
@@ -1848,6 +1851,27 @@ function updateEnemies(dt) {
 }
 
 function updateProjectiles(dt) {
+  for (const corpse of state.dying) {
+    const progress = corpse.t / 0.9;
+    ctx.save();
+    ctx.globalAlpha = 1 - progress;
+    ctx.translate(corpse.x, corpse.y + progress * 14);
+    ctx.rotate(progress * 1.35); // cai de lado
+    const shrink = 1 - progress * 0.45;
+    ctx.fillStyle = corpse.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, corpse.radius * shrink, corpse.radius * 0.82 * shrink, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.4)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.font = `${Math.round(corpse.radius * 1.1)}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.fillText("💀", 0, -corpse.radius * 0.7);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+
   for (const projectile of state.projectiles) {
     projectile.x += projectile.vx * dt;
     projectile.y += projectile.vy * dt;
@@ -3518,67 +3542,34 @@ function drawHud() {
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
 
-  // Referência do input que a pessoa está usando (não são botões touch).
-  if (!document.body.classList.contains("touch")) {
-    const kind = currentInputKind();
-    const items = kind === "gamepad"
-      ? [["🕹️", "mover"], [inputLabel("light"), "leve"], [inputLabel("heavy"), "pesado"],
-         [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("skill1"), "interagir/skill"], ["↑", "🧪 vida"], ["↓", "🔷 mana"]]
-      : [["WASD", "mover"], [`${inputLabel("light")}/clique`, "leve"], [`${inputLabel("heavy")}/clique dir.`, "pesado"],
-         [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("interact"), "interagir"], ["R", "🧪 vida"], ["T", "🔷 mana"]];
-    ctx.font = "800 13px system-ui";
-    const widths = items.map(([btn, label]) => ctx.measureText(`${btn} ${label}`).width + 34);
-    const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 8;
-    let chipX = (W - total) / 2;
-    const chipY = H - 116;
-    items.forEach(([btn, label], i) => {
-      ctx.fillStyle = "rgba(10,13,22,0.72)";
-      roundRect(chipX, chipY, widths[i], 28, 14);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.18)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#e8b84b";
-      const btnW = ctx.measureText(btn).width;
-      ctx.fillText(btn, chipX + 12 + btnW / 2, chipY + 19);
-      ctx.fillStyle = "#e7e2d4";
-      ctx.fillText(label, chipX + 18 + btnW + ctx.measureText(label).width / 2, chipY + 19);
-      chipX += widths[i] + 8;
-    });
-  }
-
-  // Skills na parte inferior: skills do general e dos dois contratados.
-  // No touch os botões na tela já cumprem esse papel, então a barra some.
-  if (!document.body.classList.contains("touch")) {
-  const labels = skillInputLabels();
-  let slot = 0;
-  state.party.forEach((member, memberIndex) => {
-    CLASSES[member.classId].skills.forEach((skillId, skillIndex) => {
+  // Só os dois poderes do general, no ladinho direito.
+  // Somem ao dar foco num companheiro (LB/LT segurado ou mira de skill dele).
+  const companionFocused = selectedCompanionIndex() !== 0
+    || (state.focus && state.focus.memberIndex !== 0);
+  if (!companionFocused && main) {
+    const labels = skillInputLabels();
+    CLASSES[main.classId].skills.forEach((skillId, skillIndex) => {
       const skill = SKILLS[skillId];
-      const x = W / 2 - 255 + slot * 86;
-      const y = H - 78;
-      const cooldown = member.skillCooldowns[skillIndex];
-      ctx.fillStyle = cooldown > 0 || member.mana < skill.mana ? "rgba(35,38,48,0.88)" : "rgba(20,28,44,0.92)";
-      roundRect(x, y, 76, 62, 14);
+      const x = W - 92;
+      const y = H / 2 - 76 + skillIndex * 82;
+      const cooldown = main.skillCooldowns[skillIndex];
+      const ready = cooldown <= 0 && main.mana >= skill.mana;
+      ctx.fillStyle = ready ? "rgba(20,28,44,0.92)" : "rgba(35,38,48,0.88)";
+      roundRect(x, y, 76, 72, 16);
       ctx.fill();
-      ctx.strokeStyle = state.focus?.memberIndex === memberIndex && state.focus?.skillIndex === skillIndex ? "#e8b84b" : "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = ready ? skill.color : "rgba(255,255,255,0.22)";
+      ctx.lineWidth = ready ? 3 : 2;
       ctx.stroke();
       ctx.textAlign = "center";
-      ctx.font = "24px system-ui";
-      ctx.fillText(skill.icon, x + 38, y + 28);
+      ctx.font = "26px system-ui";
+      ctx.fillText(skill.icon, x + 38, y + 32);
       ctx.font = "800 11px system-ui";
       ctx.fillStyle = "#fff";
-      ctx.fillText(`${labels[slot]} ${skill.short}`, x + 38, y + 47);
+      ctx.fillText(`${labels[skillIndex]} ${skill.short}`, x + 38, y + 52);
       ctx.font = "700 10px system-ui";
       ctx.fillStyle = cooldown > 0 ? "#ffb3b3" : "#b9b4a7";
-      ctx.fillText(cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${skill.mana} mana`, x + 38, y + 59);
-      slot++;
+      ctx.fillText(cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${skill.mana} mana`, x + 38, y + 66);
     });
-  });
   }
 
   if (state.mode === "village") {
@@ -3668,6 +3659,27 @@ function draw() {
     ...state.enemies.map((entity) => ({ entity, enemy: true })),
   ].sort((a, b) => a.entity.y - b.entity.y);
   for (const item of drawables) drawCharacter(item.entity, item.enemy);
+
+  for (const corpse of state.dying) {
+    const progress = corpse.t / 0.9;
+    ctx.save();
+    ctx.globalAlpha = 1 - progress;
+    ctx.translate(corpse.x, corpse.y + progress * 14);
+    ctx.rotate(progress * 1.35); // cai de lado
+    const shrink = 1 - progress * 0.45;
+    ctx.fillStyle = corpse.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, corpse.radius * shrink, corpse.radius * 0.82 * shrink, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.4)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.font = `${Math.round(corpse.radius * 1.1)}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.fillText("💀", 0, -corpse.radius * 0.7);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 
   for (const projectile of state.projectiles) {
     ctx.fillStyle = projectile.color;
