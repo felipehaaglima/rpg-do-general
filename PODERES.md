@@ -54,3 +54,18 @@ O trio inteiro é da mesma facção.
 - Número de dano sempre; crítico e alvo marcado em dourado e maior.
 - Hitstop curto no impacto forte, som curto por tipo de ação (desligável no ⚙️).
 - Sem mana/cooldown: aviso sobre o personagem, sem toast escondendo a luta.
+
+## Boss: Groth, o Quebra-Bandeiras
+
+Padrão legível, tudo telegrafado em vermelho — o vermelho enche, quando fecha, acerta.
+Pulo bem timed (alto) escapa dos golpes de chão.
+
+- 🪓 **Combo de machado** (perto): 3 golpes em cunha, cada um avança um passo e
+  mira de novo. Depois, cansa.
+- 🐂 **Investida** (longe): linha vermelha mostra o caminho; se bater na parede,
+  fica tonto por mais tempo.
+- ☄️ **Salto esmagador** (longe): o círculo persegue devagar e trava antes de cair.
+- 💨 **Cansado**: depois de cada padrão ele para — dano nele vale +50%. É a janela
+  de punir com pesado e skill 2.
+- **Fase 2** (metade da vida): rugido, chama 2 goblins, fica mais rápido, combo
+  vira 4 golpes e libera o 🌀 giro devastador em área.

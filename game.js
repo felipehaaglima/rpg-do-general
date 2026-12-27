@@ -482,6 +482,14 @@ function createEnemy(type, x, y) {
     tauntUntil: 0,
     bossPhase: 1,
     slamTimer: 3.2,
+    bossState: "chase",
+    bossTimer: 1.4,
+    bossStep: 0,
+    bossDir: { x: 0, y: 1 },
+    bossTarget: { x: 0, y: 0 },
+    bossHitDone: new Set(),
+    tiredUntil: 0,
+    summoned: false,
   };
 }
 
@@ -508,7 +516,7 @@ function spawnWave(wave) {
     toast("Onda 2: orcs e um xamã. Cuidado com os projéteis roxos.");
   } else if (wave === 3) {
     state.enemies = [createEnemy("boss", W / 2, 150)];
-    toast("Boss: desvie do círculo vermelho e use as 6 skills.");
+    toast("👹 Groth, o Quebra-Bandeiras. Lê o vermelho, rola, e pune quando ele cansar.");
   }
 
   // Contratado caído levanta no começo da próxima onda com 35% de vida.
@@ -558,6 +566,7 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
   if (source?.factionId === "orc" && source.hp < source.maxHp * 0.5) multiplier *= 1.15; // Fúria
   if (source?.factionId === "draconian" && options.skill) multiplier *= 1.15; // Sangue de dragão
   if (source?.factionId === "elf" && Math.random() < 0.15) { multiplier *= 1.6; critical = true; } // Olho élfico
+  if (enemy.type === "boss" && state.time < enemy.tiredUntil) multiplier *= 1.5; // janela de punição
   const finalAmount = Math.round(amount * multiplier);
   enemy.hp -= finalAmount;
   enemy.hurtTimer = 0.16;
@@ -1108,6 +1117,235 @@ function enemyTarget(enemy) {
   return best;
 }
 
+// ---- Boss: padrão legível, janela de punição, fase 2 ----
+function memberInTelegraph(member, t) {
+  if (member.z > 46) return false; // pulo bem timed escapa
+  if (t.kind === "wedge") {
+    const d = Math.hypot(member.x - t.x, member.y - t.y);
+    if (d > t.radius + member.radius * 0.4) return false;
+    const dir = normalize(member.x - t.x, member.y - t.y);
+    return dir.x * Math.cos(t.facing) + dir.y * Math.sin(t.facing) > 0.35;
+  }
+  if (t.kind === "line") {
+    const along = (member.x - t.x) * t.dir.x + (member.y - t.y) * t.dir.y;
+    const side = Math.abs((member.x - t.x) * -t.dir.y + (member.y - t.y) * t.dir.x);
+    return along > -20 && along < t.length && side < t.width / 2 + member.radius * 0.4;
+  }
+  return Math.hypot(member.x - t.x, member.y - t.y) <= t.radius + member.radius * 0.4;
+}
+
+function bossTelegraph(enemy, t) {
+  state.telegraphs.push({ owner: enemy, done: false, ...t });
+}
+
+function bossTired(enemy, seconds) {
+  enemy.bossState = "tired";
+  enemy.bossTimer = seconds;
+  enemy.tiredUntil = state.time + seconds;
+  addFloater(enemy.x, enemy.y - enemy.radius - 44, "💨 cansado — pune!", "#ffd166", 19);
+}
+
+function updateBoss(enemy, target, distance, dt) {
+  // Fase 2: rugido, mais rápido, chama goblins e libera o giro.
+  if (enemy.bossPhase === 1 && enemy.hp < enemy.maxHp * 0.5) {
+    enemy.bossPhase = 2;
+    enemy.speed = 96;
+    state.shake = Math.max(state.shake, 10);
+    burst(enemy.x, enemy.y, "#ff7b7b", 60, 340);
+    addFloater(enemy.x, enemy.y - enemy.radius - 52, "👹 GROTH ENFURECEU!", "#ff7b7b", 24);
+    playTone(90, 0.5, "sawtooth", 0.09);
+    if (!enemy.summoned) {
+      enemy.summoned = true;
+      state.enemies.push(createEnemy("goblin", enemy.x - 130, enemy.y + 30));
+      state.enemies.push(createEnemy("goblin", enemy.x + 130, enemy.y + 30));
+    }
+    enemy.bossState = "chase";
+    enemy.bossTimer = 1.0;
+  }
+
+  const phase2 = enemy.bossPhase === 2;
+  enemy.bossTimer -= dt;
+  const dirToTarget = normalize(target.x - enemy.x, target.y - enemy.y);
+
+  if (enemy.bossState === "chase") {
+    enemy.facing = angleTo(enemy, target);
+    if (distance > 86) {
+      enemy.x += dirToTarget.x * enemy.speed * dt;
+      enemy.y += dirToTarget.y * enemy.speed * dt;
+    }
+    if (enemy.bossTimer <= 0) {
+      // Escolhe pelo alcance: perto combo/giro, longe investida/salto.
+      const roll = Math.random();
+      if (distance < 150) {
+        if (phase2 && roll < 0.35) startBossSpin(enemy);
+        else startBossCombo(enemy, target);
+      } else if (roll < 0.5) startBossCharge(enemy, target);
+      else startBossJump(enemy, target);
+    }
+    return;
+  }
+
+  if (enemy.bossState === "comboWindup") {
+    if (enemy.bossTimer <= 0) {
+      // Golpe cai: avança um passo e o próximo vem mais rápido.
+      enemy.x += Math.cos(enemy.facing) * 46;
+      enemy.y += Math.sin(enemy.facing) * 46;
+      enemy.attackAnim = 0.3;
+      state.shake = Math.max(state.shake, 5);
+      playTone(110, 0.14, "sawtooth", 0.06);
+      enemy.bossStep += 1;
+      const total = phase2 ? 4 : 3;
+      if (enemy.bossStep >= total) bossTired(enemy, phase2 ? 1.6 : 2.0);
+      else {
+        enemy.facing = angleTo(enemy, target);
+        enemy.bossState = "comboWindup";
+        enemy.bossTimer = phase2 ? 0.5 : 0.58;
+        bossTelegraph(enemy, {
+          kind: "wedge", x: enemy.x, y: enemy.y, radius: 138, facing: enemy.facing,
+          life: enemy.bossTimer, maxLife: enemy.bossTimer, damage: phase2 ? 30 : 26,
+        });
+      }
+    }
+    return;
+  }
+
+  if (enemy.bossState === "chargeWindup") {
+    if (enemy.bossTimer <= 0) {
+      enemy.bossState = "charging";
+      enemy.bossTimer = 0.85;
+      enemy.bossHitDone = new Set();
+      playTone(140, 0.3, "sawtooth", 0.07);
+    }
+    return;
+  }
+
+  if (enemy.bossState === "charging") {
+    enemy.x += enemy.bossDir.x * 520 * dt;
+    enemy.y += enemy.bossDir.y * 520 * dt;
+    burst(enemy.x, enemy.y + 30, "#d8d3c3", 2, 120);
+    for (const member of aliveParty()) {
+      if (!enemy.bossHitDone.has(member.id) && dist(enemy, member) < enemy.radius + member.radius) {
+        enemy.bossHitDone.add(member.id);
+        damageParty(member, phase2 ? 38 : 32);
+      }
+    }
+    const hitWall = enemy.x <= 92 || enemy.x >= W - 92 || enemy.y <= 112 || enemy.y >= H - 76;
+    if (hitWall) {
+      state.shake = Math.max(state.shake, 12);
+      burst(enemy.x, enemy.y, "#ffd166", 40, 300);
+      addFloater(enemy.x, enemy.y - enemy.radius - 44, "💥 bateu na parede!", "#ffd166", 20);
+      bossTired(enemy, 2.6);
+    } else if (enemy.bossTimer <= 0) bossTired(enemy, 1.5);
+    return;
+  }
+
+  if (enemy.bossState === "jumpWindup") {
+    // O círculo persegue devagar, depois trava: sair dele é a leitura.
+    if (enemy.bossTimer > 0.45) {
+      enemy.bossTarget.x += (target.x - enemy.bossTarget.x) * dt * 2.2;
+      enemy.bossTarget.y += (target.y - enemy.bossTarget.y) * dt * 2.2;
+      const t = state.telegraphs.find((x) => x.kind === "circle" && x.owner === enemy);
+      if (t) { t.x = enemy.bossTarget.x; t.y = enemy.bossTarget.y; }
+    }
+    if (enemy.bossTimer <= 0) {
+      enemy.bossState = "jumping";
+      enemy.bossTimer = 0.55;
+      enemy.bossFrom = { x: enemy.x, y: enemy.y };
+    }
+    return;
+  }
+
+  if (enemy.bossState === "jumping") {
+    const progress = 1 - Math.max(0, enemy.bossTimer) / 0.55;
+    enemy.x = enemy.bossFrom.x + (enemy.bossTarget.x - enemy.bossFrom.x) * progress;
+    enemy.y = enemy.bossFrom.y + (enemy.bossTarget.y - enemy.bossFrom.y) * progress;
+    enemy.z = Math.sin(progress * Math.PI) * 150;
+    if (enemy.bossTimer <= 0) {
+      enemy.z = 0;
+      state.shake = Math.max(state.shake, 11);
+      bossTired(enemy, phase2 ? 1.7 : 2.1);
+    }
+    return;
+  }
+
+  if (enemy.bossState === "spinWindup") {
+    if (enemy.bossTimer <= 0) {
+      enemy.bossState = "spinning";
+      enemy.bossTimer = 0.9;
+      enemy.bossHitDone = new Set();
+    }
+    return;
+  }
+
+  if (enemy.bossState === "spinning") {
+    enemy.facing += dt * 14;
+    enemy.x += dirToTarget.x * 60 * dt;
+    enemy.y += dirToTarget.y * 60 * dt;
+    burst(enemy.x, enemy.y, "#ff7b7b", 3, 220);
+    for (const member of aliveParty()) {
+      if (!enemy.bossHitDone.has(member.id) && dist(enemy, member) < 128 + member.radius * 0.4 && member.z <= 46) {
+        enemy.bossHitDone.add(member.id);
+        damageParty(member, 30);
+      }
+    }
+    if (enemy.bossTimer <= 0) bossTired(enemy, 2.0);
+    return;
+  }
+
+  if (enemy.bossState === "tired") {
+    if (enemy.bossTimer <= 0) {
+      enemy.bossState = "chase";
+      enemy.bossTimer = phase2 ? 0.8 : 1.15;
+    }
+  }
+}
+
+function startBossCombo(enemy, target) {
+  enemy.bossState = "comboWindup";
+  enemy.bossStep = 0;
+  enemy.facing = angleTo(enemy, target);
+  enemy.bossTimer = enemy.bossPhase === 2 ? 0.55 : 0.65;
+  addFloater(enemy.x, enemy.y - enemy.radius - 44, "🪓 combo!", "#ff7b7b", 18);
+  bossTelegraph(enemy, {
+    kind: "wedge", x: enemy.x, y: enemy.y, radius: 138, facing: enemy.facing,
+    life: enemy.bossTimer, maxLife: enemy.bossTimer, damage: enemy.bossPhase === 2 ? 30 : 26,
+  });
+}
+
+function startBossCharge(enemy, target) {
+  enemy.bossState = "chargeWindup";
+  enemy.bossTimer = 0.75;
+  enemy.bossDir = normalize(target.x - enemy.x, target.y - enemy.y);
+  enemy.facing = Math.atan2(enemy.bossDir.y, enemy.bossDir.x);
+  addFloater(enemy.x, enemy.y - enemy.radius - 44, "🐂 investida!", "#ff7b7b", 18);
+  bossTelegraph(enemy, {
+    kind: "line", x: enemy.x, y: enemy.y, dir: enemy.bossDir, length: 560, width: 92,
+    life: 0.75, maxLife: 0.75, damage: 0, harmless: true,
+  });
+}
+
+function startBossJump(enemy, target) {
+  enemy.bossState = "jumpWindup";
+  enemy.bossTimer = 1.15;
+  enemy.bossTarget = { x: target.x, y: target.y };
+  addFloater(enemy.x, enemy.y - enemy.radius - 44, "☄️ salto esmagador!", "#ff7b7b", 18);
+  bossTelegraph(enemy, {
+    kind: "circle", x: target.x, y: target.y, radius: enemy.bossPhase === 2 ? 128 : 114,
+    life: 1.7, maxLife: 1.7, damage: enemy.bossPhase === 2 ? 42 : 36,
+  });
+}
+
+function startBossSpin(enemy) {
+  enemy.bossState = "spinWindup";
+  enemy.bossTimer = 0.7;
+  addFloater(enemy.x, enemy.y - enemy.radius - 44, "🌀 giro devastador!", "#ff7b7b", 18);
+  bossTelegraph(enemy, {
+    kind: "circle", x: enemy.x, y: enemy.y, radius: 128,
+    life: 0.7, maxLife: 0.7, damage: 0, harmless: true,
+  });
+}
+
+
 function updateEnemies(dt) {
   if (state.mode !== "playing") return;
 
@@ -1119,20 +1357,9 @@ function updateEnemies(dt) {
     const distance = dist(enemy, target);
 
     if (enemy.type === "boss") {
-      enemy.bossPhase = enemy.hp < enemy.maxHp * 0.45 ? 2 : 1;
-      enemy.slamTimer -= dt;
-      if (enemy.slamTimer <= 0) {
-        enemy.slamTimer = enemy.bossPhase === 2 ? 3.1 : 4.2;
-        state.telegraphs.push({
-          x: target.x,
-          y: target.y,
-          radius: enemy.bossPhase === 2 ? 128 : 108,
-          life: 1.05,
-          maxLife: 1.05,
-          damage: enemy.bossPhase === 2 ? 42 : 34,
-          owner: enemy,
-        });
-      }
+      updateBoss(enemy, target, distance, dt);
+      keepInArena(enemy);
+      continue;
     }
 
     if (enemy.windup > 0) {
@@ -1175,7 +1402,7 @@ function updateEnemies(dt) {
     keepInArena(enemy);
   }
 
-  // Áreas vermelhas do boss explodem quando o tempo acaba.
+  // Áreas vermelhas do boss acertam quando o tempo acaba.
   for (const telegraph of state.telegraphs) {
     telegraph.life -= dt;
     if (telegraph.life <= 0 && !telegraph.done) {
@@ -1183,9 +1410,7 @@ function updateEnemies(dt) {
       state.shake = Math.max(state.shake, 8);
       burst(telegraph.x, telegraph.y, "#d95d5d", 42, 300);
       for (const member of aliveParty()) {
-        if (Math.hypot(member.x - telegraph.x, member.y - telegraph.y) <= telegraph.radius + member.radius * 0.4) {
-          damageParty(member, telegraph.damage);
-        }
+        if (!telegraph.harmless && memberInTelegraph(member, telegraph)) damageParty(member, telegraph.damage);
       }
     }
   }
@@ -2201,14 +2426,46 @@ function drawZonesAndTelegraphs() {
     ctx.fillStyle = "rgba(217,93,93,0.22)";
     ctx.strokeStyle = "#ff7b7b";
     ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(telegraph.x, telegraph.y, telegraph.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "rgba(255,80,80,0.38)";
-    ctx.beginPath();
-    ctx.arc(telegraph.x, telegraph.y, telegraph.radius * progress, 0, Math.PI * 2);
-    ctx.fill();
+    if (telegraph.kind === "wedge") {
+      ctx.beginPath();
+      ctx.moveTo(telegraph.x, telegraph.y);
+      ctx.arc(telegraph.x, telegraph.y, telegraph.radius, telegraph.facing - 1.15, telegraph.facing + 1.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,80,80,0.38)";
+      ctx.beginPath();
+      ctx.moveTo(telegraph.x, telegraph.y);
+      ctx.arc(telegraph.x, telegraph.y, telegraph.radius * progress, telegraph.facing - 1.15, telegraph.facing + 1.15);
+      ctx.closePath();
+      ctx.fill();
+    } else if (telegraph.kind === "line") {
+      const endX = telegraph.x + telegraph.dir.x * telegraph.length;
+      const endY = telegraph.y + telegraph.dir.y * telegraph.length;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(217,93,93,0.30)";
+      ctx.lineWidth = telegraph.width;
+      ctx.beginPath();
+      ctx.moveTo(telegraph.x, telegraph.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,80,80,0.55)";
+      ctx.lineWidth = telegraph.width * progress;
+      ctx.beginPath();
+      ctx.moveTo(telegraph.x, telegraph.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.lineCap = "butt";
+    } else {
+      ctx.beginPath();
+      ctx.arc(telegraph.x, telegraph.y, telegraph.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,80,80,0.38)";
+      ctx.beginPath();
+      ctx.arc(telegraph.x, telegraph.y, telegraph.radius * progress, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   if (state.focus) {
@@ -2312,6 +2569,23 @@ function drawHud() {
     ctx.fillStyle = "#d8d3c3";
     ctx.fillText(`${Math.ceil(member.hp)}/${member.maxHp}`, x + 143, y + 36);
   });
+
+  const bossBar = state.enemies.find((e) => e.type === "boss" && e.hp > 0);
+  if (bossBar && state.scene === "arena") {
+    const barW = 620;
+    const barX = (W - barW) / 2;
+    const barY = H - 44;
+    ctx.fillStyle = "rgba(10,13,22,0.82)";
+    roundRect(barX - 12, barY - 30, barW + 24, 58, 14);
+    ctx.fill();
+    ctx.strokeStyle = bossBar.bossPhase === 2 ? "#ff7b7b" : "rgba(255,255,255,0.25)";
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.font = "900 17px system-ui";
+    ctx.fillStyle = bossBar.bossPhase === 2 ? "#ff7b7b" : "#fff";
+    ctx.fillText(`👹 ${bossBar.name}${bossBar.bossPhase === 2 ? " — FASE 2" : ""}${state.time < bossBar.tiredUntil ? " · 💨 cansado!" : ""}`, W / 2, barY - 8);
+    drawBar(barX, barY, barW, 14, Math.max(0, bossBar.hp), bossBar.maxHp, bossBar.bossPhase === 2 ? "#ff7b7b" : "#d95d5d");
+  }
 
   const main = mainCharacter();
   ctx.textAlign = "right";
