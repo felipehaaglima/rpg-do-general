@@ -249,6 +249,7 @@ const state = {
   contractsWon: 0,
   reputation: 0,
   potions: 1,
+  manaPotions: 1,
   achievements: [],
   camera: { x: 0, y: 0 },
   mapOpen: false,
@@ -474,6 +475,7 @@ function saveGame() {
       contractsWon: state.contractsWon,
       reputation: state.reputation,
       potions: state.potions,
+      manaPotions: state.manaPotions,
       achievements: state.achievements,
       party: state.party.map((m) => ({
         name: m.name, classId: m.classId, role: m.role,
@@ -504,6 +506,7 @@ function continueGame() {
   state.contractsWon = save.contractsWon || 0;
   state.reputation = save.reputation || 0;
   state.potions = save.potions ?? 1;
+  state.manaPotions = save.manaPotions ?? 1;
   state.achievements = save.achievements || [];
   state.party = save.party.map((saved, index) => {
     const member = createMember({
@@ -552,6 +555,7 @@ function startGame(generalClass, factionId = selectedFaction) {
   state.contractsWon = 0;
   state.reputation = 0;
   state.potions = 1;
+  state.manaPotions = 1;
   state.achievements = [];
   try { localStorage.removeItem(SAVE_KEY); } catch {}
   state.scene = "village";
@@ -2074,6 +2078,7 @@ window.addEventListener("keydown", (event) => {
     else state.paused = !state.paused;
   }
   if (key === "r") usePotion();
+  if (key === "t") useManaPotion();
   if (key === "m") state.mapOpen = !state.mapOpen;
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
   if (key === keys.interact) interact();
@@ -2186,6 +2191,19 @@ function actionRoll() {
   burst(main.x, main.y, "#bfe3ff", 10, 130);
 }
 
+function useManaPotion() {
+  if (state.mode !== "playing" && state.scene !== "arena") return;
+  if (state.manaPotions <= 0) {
+    toast("Sem frasco de mana. Compra no poço da vila quando o de vida estiver cheio.");
+    return;
+  }
+  state.manaPotions -= 1;
+  for (const member of state.party) member.mana = Math.min(member.maxMana, member.mana + 60);
+  addFloater(mainCharacter().x, mainCharacter().y - 84, "🔷 mana!", "#74c0fc", 19);
+  playTone(660, 0.16, "sine", 0.05);
+  saveGame();
+}
+
 function usePotion() {
   if (state.mode !== "playing" && state.scene !== "arena") return;
   if (state.potions <= 0) {
@@ -2220,13 +2238,22 @@ function interact() {
       return;
     }
     if (Math.hypot(main.x - VILLAGE.well.x, main.y - VILLAGE.well.y) < 78) {
-      if (state.potions >= 3) toast("Mochila cheia: 3 poções. Usa com R / botão 🧪.");
+      if (state.potions >= 3 && state.manaPotions >= 3) toast("Mochila cheia: 3 de vida e 3 de mana.");
+      else if (state.potions >= 3) {
+        if (state.gold < 25) toast("Frasco de mana custa 25 ouro no poço da vila.");
+        else {
+          state.gold -= 25;
+          state.manaPotions += 1;
+          saveGame();
+          toast(`🔷 Frasco de mana comprado (${state.manaPotions}/3). Seta pra baixo no controle, T no teclado: +60 mana pro trio.`, 5);
+        }
+      }
       else if (state.gold < 25) toast("Poção custa 25 ouro no poço da vila.");
       else {
         state.gold -= 25;
         state.potions += 1;
         saveGame();
-        toast(`🧪 Poção comprada (${state.potions}/3). Usa com R, Start no controle ou botão 🧪: cura 40% do trio.`, 5);
+        toast(`🧪 Poção comprada (${state.potions}/3). Usa com seta pra cima no controle, R no teclado ou botão 🧪: cura 40% do trio.`, 5);
       }
       return;
     }
@@ -2379,7 +2406,8 @@ function pollGamepad() {
   if (state.mode === "menu" && justPressed(pad.jump)) startGame("knight");
   if (state.mode === "prep" && justPressed(pad.jump)) spawnWave(state.wave + 1);
 
-  if (justPressed(9)) usePotion(); // Start
+  if (justPressed(12)) usePotion(); // D-pad cima: frasco de vida
+  if (justPressed(13)) useManaPotion(); // D-pad baixo: frasco de mana
   if (justPressed(8)) state.mapOpen = !state.mapOpen; // Select
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
@@ -2463,6 +2491,7 @@ function setupTouch() {
     roll: actionRoll,
     interact: () => interact(),
     potion: usePotion,
+    manaPotion: useManaPotion,
     map: () => { state.mapOpen = !state.mapOpen; },
     skill1: () => tryUseSkill(0, 0),
     skill2: () => tryUseSkill(0, 1),
@@ -3449,8 +3478,8 @@ function drawHud() {
   ctx.font = "800 16px system-ui";
   ctx.fillStyle = "#fff";
   ctx.fillText(state.scene === "village"
-    ? `🪙 ${state.gold} · 🧪 ${state.potions} · ${reputationRank().label} · trio ${state.party.length}/3`
-    : `Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)} · 🪙 ${state.gold} · 🧪 ${state.potions}`, W - 20, 28);
+    ? `🪙 ${state.gold} · 🧪 ${state.potions} · 🔷 ${state.manaPotions} · ${reputationRank().label} · trio ${state.party.length}/3`
+    : `Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)} · 🪙 ${state.gold} · 🧪 ${state.potions} · 🔷 ${state.manaPotions}`, W - 20, 28);
   drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
@@ -3461,10 +3490,10 @@ function drawHud() {
     const items = kind === "gamepad"
       ? [["🕹️", "mover"], [inputLabel("light"), "leve"], [inputLabel("heavy"), "pesado"],
          [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("skill1"), "interagir/skill"], ["Start", "🧪 poção"]]
+         [inputLabel("skill1"), "interagir/skill"], ["↑", "🧪 vida"], ["↓", "🔷 mana"]]
       : [["WASD", "mover"], [`${inputLabel("light")}/clique`, "leve"], [`${inputLabel("heavy")}/clique dir.`, "pesado"],
          [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
-         [inputLabel("interact"), "interagir"], ["R", "🧪 poção"]];
+         [inputLabel("interact"), "interagir"], ["R", "🧪 vida"], ["T", "🔷 mana"]];
     ctx.font = "800 13px system-ui";
     const widths = items.map(([btn, label]) => ctx.measureText(`${btn} ${label}`).width + 34);
     const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 8;
