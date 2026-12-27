@@ -2127,8 +2127,22 @@ function drawCharacter(entity, isEnemy = false) {
   ctx.strokeStyle = "rgba(0,0,0,0.7)";
   ctx.lineWidth = 3;
   const label = isEnemy ? entity.name : `${entity.name} · ${entity.faction} ${CLASSES[entity.classId].label}`;
+  if (!isEnemy && entity.role === "main") ctx.fillStyle = "#e8b84b";
   ctx.strokeText(label, entity.x, y - bodyR - 34);
   ctx.fillText(label, entity.x, y - bodyR - 34);
+  if (!isEnemy && entity.role === "main") {
+    const bounce = Math.sin(state.time * 5) * 3;
+    const arrowY = y - bodyR - 58 + bounce;
+    ctx.fillStyle = "#e8b84b";
+    ctx.beginPath();
+    ctx.moveTo(entity.x - 9, arrowY);
+    ctx.lineTo(entity.x + 9, arrowY);
+    ctx.lineTo(entity.x, arrowY + 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = "900 11px system-ui";
+    ctx.fillText("VOCÊ", entity.x, arrowY - 9);
+  }
   if (state.scene === "arena" || isEnemy) {
     drawBar(entity.x - 34, y - bodyR - 27, 68, 7, Math.max(0, entity.hp), entity.maxHp, isEnemy ? "#ff7b7b" : "#69db7c");
   }
@@ -2223,6 +2237,29 @@ function drawZonesAndTelegraphs() {
 }
 
 function drawEffects() {
+  // Quem é quem no trio, sem precisar ler nome no meio da luta.
+  state.party.forEach((member, index) => {
+    if (member.hp <= 0) return;
+    const isMain = member.role === "main";
+    const isFocus = state.focus?.memberIndex === index;
+    const pulse = 1 + Math.sin(state.time * 5) * 0.07;
+    ctx.strokeStyle = isFocus ? "#d8b4fe" : isMain ? "#e8b84b" : "rgba(160,200,255,0.55)";
+    ctx.lineWidth = isMain || isFocus ? 4 : 2;
+    ctx.beginPath();
+    ctx.ellipse(member.x, member.y + member.radius * 0.86,
+      member.radius * (isMain ? 1.28 : 1.05) * (isMain ? pulse : 1),
+      member.radius * 0.46 * (isMain ? pulse : 1), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (isMain) {
+      ctx.strokeStyle = "rgba(232,184,75,0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(member.x, member.y + member.radius * 0.86,
+        member.radius * 1.5 * pulse, member.radius * 0.56 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+
   // Cunha sutil mostrando pra onde o general está mirando.
   const main = mainCharacter();
   if (main && main.hp > 0 && (state.mode === "playing" || state.mode === "prep")) {
@@ -2258,7 +2295,7 @@ function drawHud() {
   state.party.forEach((member, index) => {
     const x = 18 + index * 218;
     const y = 14;
-    ctx.fillStyle = "rgba(10,13,22,0.78)";
+    ctx.fillStyle = member.role === "main" ? "rgba(74,61,28,0.92)" : "rgba(10,13,22,0.78)";
     roundRect(x, y, 204, 58, 14);
     ctx.fill();
     ctx.strokeStyle = member.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.2)";
@@ -2267,7 +2304,7 @@ function drawHud() {
     ctx.textBaseline = "alphabetic";
     ctx.font = "800 14px system-ui";
     ctx.fillStyle = "#fff";
-    const prefix = index === 0 ? "GENERAL" : `LB/LT ${index}`;
+    const prefix = index === 0 ? "▼ VOCÊ" : `LB/LT ${index}`;
     ctx.fillText(`${FACTIONS[member.factionId].icon} ${member.name} · ${prefix}`, x + 10, y + 20);
     drawBar(x + 10, y + 27, 126, 9, Math.max(0, member.hp), member.maxHp, "#69db7c");
     drawBar(x + 10, y + 40, 126, 7, member.mana, member.maxMana, "#74c0fc");
