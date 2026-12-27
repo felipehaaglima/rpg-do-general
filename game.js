@@ -1,0 +1,1547 @@
+"use strict";
+
+/*
+  RPG do General — protótipo da arena
+  -----------------------------------
+  Objetivo deste código: testar a ideia central, não ser o jogo final.
+
+  Ideia central:
+  - Você movimenta só o general.
+  - Dois guerreiros contratados lutam ao lado com IA simples de posicionamento.
+  - Cada personagem tem 2 skills. Você comanda as 6 sem abrir menu.
+  - Skill de área/alvo entra em "modo foco": o tempo desacelera, você mira,
+    confirma com o botão de ataque e o controle volta para o general.
+
+  Tudo é Canvas + JavaScript puro, sem dependência. Dá para abrir o
+  index.html direto ou servir a pasta e acessar pelo celular na rede local.
+*/
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+const ARENA = { x: 54, y: 76, w: W - 108, h: H - 132 };
+
+const CONFIG = {
+  focusTimeScale: 0.3,       // velocidade do mundo enquanto mira uma magia
+  heartsStart: 3,
+  companionBasicDamageScale: 0.65,
+  bossName: "Groth, o Quebra-Bandeiras",
+};
+
+const CLASSES = {
+  knight: {
+    label: "Knight",
+    icon: "🛡️",
+    hp: 155,
+    speed: 218,
+    range: 58,
+    lightDamage: 18,
+    heavyDamage: 34,
+    attackCooldown: 0.38,
+    projectileSpeed: 0,
+    color: "#7fb2ff",
+    accent: "#dbeafe",
+    skills: ["taunt", "whirlwind"],
+  },
+  archer: {
+    label: "Arqueiro",
+    icon: "🏹",
+    hp: 105,
+    speed: 242,
+    range: 330,
+    lightDamage: 15,
+    heavyDamage: 30,
+    attackCooldown: 0.42,
+    projectileSpeed: 560,
+    color: "#8ee6a0",
+    accent: "#dcfce7",
+    skills: ["mark", "arrowRain"],
+  },
+  healer: {
+    label: "Healer",
+    icon: "✨",
+    hp: 112,
+    speed: 228,
+    range: 285,
+    lightDamage: 12,
+    heavyDamage: 24,
+    attackCooldown: 0.48,
+    projectileSpeed: 470,
+    color: "#ffd166",
+    accent: "#fff7cc",
+    skills: ["healArea", "blessing"],
+  },
+};
+
+const SKILLS = {
+  taunt: {
+    name: "Provocar",
+    icon: "📣",
+    mana: 18,
+    cooldown: 9,
+    aimed: false,
+    description: "Inimigos focam o knight e ele ganha escudo.",
+  },
+  whirlwind: {
+    name: "Giro de Aço",
+    icon: "🌀",
+    mana: 24,
+    cooldown: 8,
+    aimed: false,
+    description: "Dano e empurrão ao redor do knight.",
+  },
+  mark: {
+    name: "Flecha Marcante",
+    icon: "🎯",
+    mana: 16,
+    cooldown: 7,
+    aimed: true,
+    radius: 72,
+    description: "Marca inimigos na área: +60% de dano recebido.",
+  },
+  arrowRain: {
+    name: "Chuva de Flechas",
+    icon: "🌧️",
+    mana: 34,
+    cooldown: 13,
+    aimed: true,
+    radius: 104,
+    description: "Área de dano contínuo por alguns segundos.",
+  },
+  healArea: {
+    name: "Círculo de Cura",
+    icon: "💚",
+    mana: 30,
+    cooldown: 11,
+    aimed: true,
+    radius: 112,
+    description: "Cura aliados dentro da área escolhida.",
+  },
+  blessing: {
+    name: "Bênção do General",
+    icon: "☀️",
+    mana: 28,
+    cooldown: 16,
+    aimed: false,
+    description: "Cura leve e buff de dano/velocidade para o trio.",
+  },
+};
+
+// Quem acompanha o general depende da classe escolhida no menu.
+const PARTY_RECIPES = {
+  knight: [
+    { name: "Você", faction: "Humano", classId: "knight", role: "main" },
+    { name: "Lia", faction: "Elfa", classId: "archer", role: "companion" },
+    { name: "Niko", faction: "Macaco", classId: "healer", role: "companion" },
+  ],
+  archer: [
+    { name: "Você", faction: "Humano", classId: "archer", role: "main" },
+    { name: "Borin", faction: "Anão", classId: "knight", role: "companion" },
+    { name: "Lia", faction: "Elfa", classId: "healer", role: "companion" },
+  ],
+  healer: [
+    { name: "Você", faction: "Humano", classId: "healer", role: "main" },
+    { name: "Borin", faction: "Anão", classId: "knight", role: "companion" },
+    { name: "Lia", faction: "Elfa", classId: "archer", role: "companion" },
+  ],
+};
+
+const state = {
+  mode: "menu", // menu | prep | playing | dead | victory
+  time: 0,
+  wave: 0,
+  hearts: CONFIG.heartsStart,
+  party: [],
+  enemies: [],
+  projectiles: [],
+  particles: [],
+  floaters: [],
+  zones: [],
+  telegraphs: [],
+  focus: null, // { caster, skillId, x, y }
+  message: "",
+  messageUntil: 0,
+  shake: 0,
+  paused: false,
+};
+
+const npc = {
+  name: "Ferreiro Borin",
+  x: ARENA.x + 58,
+  y: ARENA.y + ARENA.h - 54,
+  color: "#c98b5e",
+  icon: "⚒️",
+};
+
+const input = {
+  keys: new Set(),
+  mouse: { x: W / 2, y: H / 2, down: false, rightDown: false },
+  touchMove: { x: 0, y: 0 },
+  gamepadPrevious: [],
+  chargeStartedAt: 0,
+  rollPressedAt: 0,
+};
+
+// ---------- utilidades ----------
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const angleTo = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+const rand = (min, max) => min + Math.random() * (max - min);
+
+function normalize(x, y) {
+  const length = Math.hypot(x, y);
+  if (!length) return { x: 0, y: 0 };
+  return { x: x / length, y: y / length };
+}
+
+function toast(text, seconds = 2.6) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.classList.remove("hidden");
+  state.message = text;
+  state.messageUntil = state.time + seconds;
+}
+
+function hideToastIfExpired() {
+  if (state.message && state.time > state.messageUntil) {
+    document.getElementById("toast").classList.add("hidden");
+    state.message = "";
+  }
+}
+
+function addFloater(x, y, text, color = "#fff") {
+  state.floaters.push({ x, y, text, color, life: 0.9, vy: -42 });
+}
+
+function burst(x, y, color, amount = 14, speed = 180) {
+  for (let i = 0; i < amount; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const velocity = rand(speed * 0.25, speed);
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * velocity,
+      vy: Math.sin(angle) * velocity,
+      life: rand(0.25, 0.65),
+      maxLife: 0.65,
+      radius: rand(2, 5),
+      color,
+    });
+  }
+}
+
+function mainCharacter() {
+  return state.party[0];
+}
+
+function aliveParty() {
+  return state.party.filter((member) => member.hp > 0);
+}
+
+function aliveEnemies() {
+  return state.enemies.filter((enemy) => enemy.hp > 0);
+}
+
+function nearestEnemy(from, maxDistance = Infinity) {
+  let best = null;
+  let bestDistance = maxDistance;
+  for (const enemy of aliveEnemies()) {
+    const d = dist(from, enemy);
+    if (d < bestDistance) {
+      best = enemy;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+// ---------- criação do trio e das ondas ----------
+function createMember(recipe, index) {
+  const data = CLASSES[recipe.classId];
+  return {
+    id: `party-${index}`,
+    name: recipe.name,
+    faction: recipe.faction,
+    classId: recipe.classId,
+    role: recipe.role,
+    x: W / 2 - 90 + index * 90,
+    y: H - 150 + (index % 2) * 34,
+    z: 0,
+    vz: 0,
+    radius: 22,
+    hp: data.hp,
+    maxHp: data.hp,
+    mana: 100,
+    maxMana: 100,
+    stamina: 100,
+    facing: -Math.PI / 2,
+    attackTimer: 0,
+    hurtTimer: 0,
+    rollTimer: 0,
+    rollDirection: { x: 0, y: -1 },
+    shield: 0,
+    buffUntil: 0,
+    downed: false,
+    skillCooldowns: [0, 0],
+    color: data.color,
+    accent: data.accent,
+  };
+}
+
+function startGame(generalClass) {
+  state.party = PARTY_RECIPES[generalClass].map(createMember);
+  state.enemies = [];
+  state.projectiles = [];
+  state.particles = [];
+  state.floaters = [];
+  state.zones = [];
+  state.telegraphs = [];
+  state.focus = null;
+  state.wave = 0;
+  state.hearts = CONFIG.heartsStart;
+  state.mode = "prep";
+  state.paused = false;
+  document.getElementById("menu").classList.add("hidden");
+  document.getElementById("death").classList.add("hidden");
+  toast("Fale com o ferreiro com F/X ou aperte Enter para começar a onda 1.", 4.5);
+}
+
+function createEnemy(type, x, y) {
+  const base = {
+    goblin: { name: "Goblin", hp: 72, speed: 118, radius: 20, damage: 13, range: 48, color: "#78c850", icon: "👺" },
+    orc: { name: "Orc Brutal", hp: 145, speed: 88, radius: 27, damage: 22, range: 62, color: "#4d9b57", icon: "👹" },
+    shaman: { name: "Xamã Orc", hp: 82, speed: 92, radius: 21, damage: 16, range: 300, color: "#b07fe8", icon: "🔮" },
+    boss: { name: CONFIG.bossName, hp: 760, speed: 76, radius: 48, damage: 34, range: 92, color: "#d95d5d", icon: "👹" },
+  }[type];
+
+  return {
+    id: `enemy-${Math.random().toString(36).slice(2)}`,
+    type,
+    name: base.name,
+    x,
+    y,
+    z: 0,
+    radius: base.radius,
+    hp: base.hp,
+    maxHp: base.hp,
+    speed: base.speed,
+    damage: base.damage,
+    range: base.range,
+    color: base.color,
+    icon: base.icon,
+    facing: Math.PI / 2,
+    attackTimer: rand(0.4, 1.1),
+    windup: 0,
+    hurtTimer: 0,
+    markedUntil: 0,
+    tauntedBy: null,
+    tauntUntil: 0,
+    bossPhase: 1,
+    slamTimer: 3.2,
+  };
+}
+
+function spawnWave(wave) {
+  state.wave = wave;
+  state.mode = "playing";
+  state.projectiles = state.projectiles.filter((p) => p.friendly);
+  state.telegraphs = [];
+
+  if (wave === 1) {
+    state.enemies = [
+      createEnemy("goblin", W / 2 - 190, 150),
+      createEnemy("goblin", W / 2, 118),
+      createEnemy("goblin", W / 2 + 190, 150),
+    ];
+    toast("Onda 1: goblins. Teste RB/RT e as skills dos contratados.");
+  } else if (wave === 2) {
+    state.enemies = [
+      createEnemy("orc", W / 2 - 230, 155),
+      createEnemy("shaman", W / 2, 112),
+      createEnemy("orc", W / 2 + 230, 155),
+      createEnemy("goblin", W / 2 + 90, 205),
+    ];
+    toast("Onda 2: orcs e um xamã. Cuidado com os projéteis roxos.");
+  } else if (wave === 3) {
+    state.enemies = [createEnemy("boss", W / 2, 150)];
+    toast("Boss: desvie do círculo vermelho e use as 6 skills.");
+  }
+
+  // Contratado caído levanta no começo da próxima onda com 35% de vida.
+  for (const member of state.party.slice(1)) {
+    if (member.hp <= 0) {
+      member.hp = Math.round(member.maxHp * 0.35);
+      member.downed = false;
+      addFloater(member.x, member.y - 42, "levantou!", "#8ee6a0");
+    }
+  }
+}
+
+function nextWaveOrVictory() {
+  if (state.wave >= 3) {
+    state.mode = "victory";
+    toast("Vitória! Aperte R para jogar de novo ou recarregue para trocar de classe.", 8);
+    burst(W / 2, H / 2, "#e8b84b", 90, 320);
+    return;
+  }
+  state.mode = "prep";
+  toast(`Onda ${state.wave} limpa. Enter/A começa a próxima. Ferreiro cura o trio.`, 4.5);
+}
+
+// ---------- dano, cura e ataques básicos ----------
+function damageEnemy(enemy, amount, source = null) {
+  if (enemy.hp <= 0) return;
+  const marked = state.time < enemy.markedUntil;
+  const finalAmount = Math.round(amount * (marked ? 1.6 : 1));
+  enemy.hp -= finalAmount;
+  enemy.hurtTimer = 0.16;
+  addFloater(enemy.x + rand(-12, 12), enemy.y - enemy.radius - 12, String(finalAmount), marked ? "#ffd166" : "#ffffff");
+  burst(enemy.x, enemy.y, enemy.color, 7, 150);
+
+  if (source && enemy.type !== "boss") {
+    const push = normalize(enemy.x - source.x, enemy.y - source.y);
+    enemy.x += push.x * 10;
+    enemy.y += push.y * 10;
+  }
+
+  if (enemy.hp <= 0) {
+    burst(enemy.x, enemy.y, "#e8b84b", enemy.type === "boss" ? 70 : 24, 260);
+    addFloater(enemy.x, enemy.y - 54, "derrotado", "#e8b84b");
+    if (aliveEnemies().length === 0 && state.mode === "playing") {
+      setTimeout(nextWaveOrVictory, 650);
+    }
+  }
+}
+
+function damageParty(member, amount) {
+  if (member.hp <= 0 || state.mode !== "playing") return;
+  if (member.role === "main" && member.rollTimer > 0) {
+    addFloater(member.x, member.y - 44, "esquivou!", "#bfe3ff");
+    return;
+  }
+
+  let remaining = amount;
+  if (member.shield > 0) {
+    const absorbed = Math.min(member.shield, remaining);
+    member.shield -= absorbed;
+    remaining -= absorbed;
+  }
+
+  member.hp -= remaining;
+  member.hurtTimer = 0.2;
+  state.shake = Math.max(state.shake, member.role === "main" ? 5 : 2);
+  addFloater(member.x, member.y - 44, `-${Math.round(amount)}`, "#ff9a9a");
+  burst(member.x, member.y, "#d95d5d", 9, 170);
+
+  if (member.hp <= 0) {
+    member.hp = 0;
+    member.downed = true;
+    if (member.role === "main") showDeath();
+    else toast(`${member.name} caiu. Ele levanta na próxima onda ou com cura em área.`);
+  }
+}
+
+function healMember(member, amount) {
+  if (member.hp <= 0 && amount < 40) return; // cura pequena não levanta; círculo de cura levanta
+  const wasDown = member.hp <= 0;
+  member.hp = clamp(member.hp + amount, 0, member.maxHp);
+  if (member.hp > 0) member.downed = false;
+  addFloater(member.x, member.y - 46, wasDown ? "levantou!" : `+${Math.round(amount)}`, "#8ee6a0");
+  burst(member.x, member.y, "#8ee6a0", 12, 130);
+}
+
+function performBasicAttack(member, heavy = false, charge = 0) {
+  const data = CLASSES[member.classId];
+  if (member.hp <= 0 || member.attackTimer > 0) return;
+
+  const staminaCost = heavy ? 24 : 10;
+  if (member.role === "main") {
+    if (member.stamina < staminaCost) {
+      toast("Sem stamina.");
+      return;
+    }
+    member.stamina -= staminaCost;
+  }
+
+  member.attackTimer = data.attackCooldown * (heavy ? 1.55 : 1);
+  const buff = state.time < member.buffUntil ? 1.25 : 1;
+  const companionScale = member.role === "main" ? 1 : CONFIG.companionBasicDamageScale;
+  const damage = (heavy ? data.heavyDamage : data.lightDamage) * (1 + charge * 0.9) * buff * companionScale;
+  const direction = { x: Math.cos(member.facing), y: Math.sin(member.facing) };
+
+  if (data.projectileSpeed > 0) {
+    state.projectiles.push({
+      x: member.x + direction.x * 26,
+      y: member.y + direction.y * 26,
+      vx: direction.x * data.projectileSpeed,
+      vy: direction.y * data.projectileSpeed,
+      radius: heavy ? 8 : 6,
+      damage,
+      friendly: true,
+      color: member.accent,
+      life: 1.15,
+      pierce: heavy,
+    });
+  } else {
+    const reach = data.range + (heavy ? 24 : 0);
+    let hitAny = false;
+    for (const enemy of aliveEnemies()) {
+      const toEnemy = normalize(enemy.x - member.x, enemy.y - member.y);
+      const facingDot = toEnemy.x * direction.x + toEnemy.y * direction.y;
+      if (dist(member, enemy) <= reach + enemy.radius && facingDot > 0.25) {
+        damageEnemy(enemy, damage, member);
+        hitAny = true;
+      }
+    }
+    burst(member.x + direction.x * reach * 0.65, member.y + direction.y * reach * 0.65, member.accent, hitAny ? 16 : 6, 190);
+  }
+}
+
+// ---------- skills e modo foco ----------
+function tryUseSkill(memberIndex, skillIndex) {
+  if (state.mode !== "playing" || state.focus) return;
+  const member = state.party[memberIndex];
+  if (!member || member.hp <= 0) return;
+
+  const skillId = CLASSES[member.classId].skills[skillIndex];
+  const skill = SKILLS[skillId];
+
+  if (member.skillCooldowns[skillIndex] > 0) {
+    toast(`${skill.name} em cooldown: ${member.skillCooldowns[skillIndex].toFixed(1)}s`);
+    return;
+  }
+  if (member.mana < skill.mana) {
+    toast(`${member.name} sem mana para ${skill.name}.`);
+    return;
+  }
+
+  if (skill.aimed) {
+    const target = nearestEnemy(member) || mainCharacter();
+    state.focus = {
+      memberIndex,
+      skillIndex,
+      skillId,
+      x: clamp(target.x, ARENA.x, ARENA.x + ARENA.w),
+      y: clamp(target.y, ARENA.y, ARENA.y + ARENA.h),
+    };
+    document.getElementById("touch-confirm").classList.remove("hidden");
+    toast(`Mirando ${skill.name} de ${member.name}. Ataque confirma, B/Esc cancela.`, 3.5);
+    return;
+  }
+
+  castSkill(memberIndex, skillIndex, member.x, member.y);
+}
+
+function cancelFocus() {
+  state.focus = null;
+  document.getElementById("touch-confirm").classList.add("hidden");
+}
+
+function confirmFocus() {
+  if (!state.focus) return;
+  const { memberIndex, skillIndex, x, y } = state.focus;
+  cancelFocus();
+  castSkill(memberIndex, skillIndex, x, y);
+}
+
+function castSkill(memberIndex, skillIndex, targetX, targetY) {
+  const member = state.party[memberIndex];
+  const skillId = CLASSES[member.classId].skills[skillIndex];
+  const skill = SKILLS[skillId];
+  member.mana -= skill.mana;
+  member.skillCooldowns[skillIndex] = skill.cooldown;
+  member.facing = Math.atan2(targetY - member.y, targetX - member.x);
+
+  if (skillId === "taunt") {
+    member.shield += 55;
+    for (const enemy of aliveEnemies()) {
+      enemy.tauntedBy = member;
+      enemy.tauntUntil = state.time + 4;
+    }
+    burst(member.x, member.y, "#7fb2ff", 34, 240);
+    addFloater(member.x, member.y - 58, "PROVOCAÇÃO!", "#bfe3ff");
+  }
+
+  if (skillId === "whirlwind") {
+    for (const enemy of aliveEnemies()) {
+      if (dist(member, enemy) <= 118 + enemy.radius) damageEnemy(enemy, 42, member);
+    }
+    burst(member.x, member.y, "#dbeafe", 42, 300);
+    state.shake = Math.max(state.shake, 4);
+  }
+
+  if (skillId === "mark") {
+    let marked = 0;
+    for (const enemy of aliveEnemies()) {
+      if (Math.hypot(enemy.x - targetX, enemy.y - targetY) <= skill.radius + enemy.radius) {
+        enemy.markedUntil = state.time + 6;
+        damageEnemy(enemy, 14, member);
+        marked++;
+      }
+    }
+    burst(targetX, targetY, "#ffd166", 28, 220);
+    addFloater(targetX, targetY - 42, marked ? `${marked} marcado(s)` : "errou", "#ffd166");
+  }
+
+  if (skillId === "arrowRain") {
+    state.zones.push({ kind: "arrowRain", x: targetX, y: targetY, radius: skill.radius, life: 3.2, tick: 0, owner: member });
+  }
+
+  if (skillId === "healArea") {
+    state.zones.push({ kind: "heal", x: targetX, y: targetY, radius: skill.radius, life: 0.55, tick: 0, owner: member, healed: new Set() });
+    for (const ally of state.party) {
+      if (Math.hypot(ally.x - targetX, ally.y - targetY) <= skill.radius + ally.radius) {
+        healMember(ally, 52);
+      }
+    }
+  }
+
+  if (skillId === "blessing") {
+    for (const ally of aliveParty()) {
+      ally.buffUntil = state.time + 8;
+      healMember(ally, 24);
+    }
+    burst(member.x, member.y, "#fff7cc", 46, 280);
+    addFloater(member.x, member.y - 58, "BÊNÇÃO!", "#fff7cc");
+  }
+}
+
+function updateZones(dt) {
+  for (const zone of state.zones) {
+    zone.life -= dt;
+    zone.tick -= dt;
+    if (zone.kind === "arrowRain" && zone.tick <= 0) {
+      zone.tick = 0.45;
+      for (const enemy of aliveEnemies()) {
+        if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) <= zone.radius + enemy.radius) {
+          damageEnemy(enemy, 13, zone.owner);
+        }
+      }
+      burst(zone.x + rand(-zone.radius, zone.radius) * 0.7, zone.y + rand(-zone.radius, zone.radius) * 0.7, "#dcfce7", 8, 120);
+    }
+  }
+  state.zones = state.zones.filter((zone) => zone.life > 0);
+}
+
+// ---------- morte / corações (fluxo fake) ----------
+function showDeath() {
+  state.mode = "dead";
+  cancelFocus();
+  document.getElementById("death-text").textContent = `Corações: ${"❤️".repeat(state.hearts) || "nenhum"}`;
+  document.getElementById("death").classList.remove("hidden");
+}
+
+function reviveMain(full = true) {
+  const main = mainCharacter();
+  main.hp = Math.round(main.maxHp * (full ? 0.75 : 0.5));
+  main.downed = false;
+  main.rollTimer = 0.7; // breve invulnerabilidade ao levantar
+  state.mode = "playing";
+  document.getElementById("death").classList.add("hidden");
+  burst(main.x, main.y, "#e8b84b", 42, 280);
+}
+
+document.getElementById("revive-heart").addEventListener("click", () => {
+  if (state.hearts <= 0) {
+    toast("Sem corações. Use o anúncio fake ou volte ao checkpoint.");
+    return;
+  }
+  state.hearts--;
+  reviveMain(true);
+});
+
+document.getElementById("revive-ad").addEventListener("click", (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  button.textContent = "Anúncio fake rodando... 2s";
+  setTimeout(() => {
+    state.hearts++;
+    button.disabled = false;
+    button.textContent = "Assistir anúncio premiado (fake) +1 coração";
+    toast("Anúncio fake concluído: +1 coração. Agora use o coração para reviver.");
+    document.getElementById("death-text").textContent = `Corações: ${"❤️".repeat(state.hearts)}`;
+  }, 2000);
+});
+
+document.getElementById("revive-checkpoint").addEventListener("click", () => {
+  const wave = Math.max(1, state.wave);
+  for (const member of state.party) {
+    member.hp = member.maxHp;
+    member.mana = member.maxMana;
+    member.downed = false;
+    member.x = W / 2 - 90 + state.party.indexOf(member) * 90;
+    member.y = H - 150;
+  }
+  document.getElementById("death").classList.add("hidden");
+  spawnWave(wave);
+});
+
+// ---------- atualização da simulação ----------
+function keepInArena(entity) {
+  entity.x = clamp(entity.x, ARENA.x + entity.radius, ARENA.x + ARENA.w - entity.radius);
+  entity.y = clamp(entity.y, ARENA.y + entity.radius, ARENA.y + ARENA.h - entity.radius);
+}
+
+function updateTimers(dt) {
+  for (const member of state.party) {
+    member.attackTimer = Math.max(0, member.attackTimer - dt);
+    member.hurtTimer = Math.max(0, member.hurtTimer - dt);
+    member.rollTimer = Math.max(0, member.rollTimer - dt);
+    member.mana = clamp(member.mana + dt * 7, 0, member.maxMana);
+    member.skillCooldowns = member.skillCooldowns.map((value) => Math.max(0, value - dt));
+    if (member.z > 0 || member.vz !== 0) {
+      member.z += member.vz * dt;
+      member.vz -= 1500 * dt;
+      if (member.z <= 0) {
+        member.z = 0;
+        member.vz = 0;
+      }
+    }
+  }
+  for (const enemy of state.enemies) {
+    enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
+    enemy.hurtTimer = Math.max(0, enemy.hurtTimer - dt);
+  }
+}
+
+function companionAnchor(member, index) {
+  const main = mainCharacter();
+  const back = { x: -Math.cos(main.facing), y: -Math.sin(main.facing) };
+  const side = { x: -back.y, y: back.x };
+  const sideSign = index === 1 ? -1 : 1;
+
+  if (member.classId === "knight") {
+    const target = nearestEnemy(member);
+    if (target) {
+      const direction = normalize(member.x - target.x, member.y - target.y);
+      return { x: target.x + direction.x * 62, y: target.y + direction.y * 62 };
+    }
+    return { x: main.x - back.x * 72 + side.x * 42 * sideSign, y: main.y - back.y * 72 + side.y * 42 * sideSign };
+  }
+
+  const distanceBack = member.classId === "healer" ? 118 : 96;
+  return {
+    x: main.x + back.x * distanceBack + side.x * 72 * sideSign,
+    y: main.y + back.y * distanceBack + side.y * 72 * sideSign,
+  };
+}
+
+function updateCompanions(dt) {
+  state.party.slice(1).forEach((member, companionIndex) => {
+    if (member.hp <= 0) return;
+    const index = companionIndex + 1;
+    const anchor = companionAnchor(member, index);
+    const toAnchor = { x: anchor.x - member.x, y: anchor.y - member.y };
+    const distance = Math.hypot(toAnchor.x, toAnchor.y);
+
+    // Sai de área vermelha simples: a IA não pode ser suicida.
+    const danger = state.telegraphs.find((t) => Math.hypot(member.x - t.x, member.y - t.y) < t.radius + 18);
+    let move = normalize(toAnchor.x, toAnchor.y);
+    if (danger) move = normalize(member.x - danger.x, member.y - danger.y);
+    else if (distance < 18) move = { x: 0, y: 0 };
+
+    const speed = CLASSES[member.classId].speed * (state.time < member.buffUntil ? 1.15 : 1);
+    member.x += move.x * speed * dt;
+    member.y += move.y * speed * dt;
+    keepInArena(member);
+
+    const target = nearestEnemy(member, CLASSES[member.classId].range + 70);
+    if (target) {
+      member.facing = angleTo(member, target);
+      if (state.mode === "playing" && dist(member, target) <= CLASSES[member.classId].range + target.radius) {
+        performBasicAttack(member, false);
+      }
+    } else if (move.x || move.y) {
+      member.facing = Math.atan2(move.y, move.x);
+    }
+  });
+}
+
+function enemyTarget(enemy) {
+  if (enemy.tauntedBy && state.time < enemy.tauntUntil && enemy.tauntedBy.hp > 0) return enemy.tauntedBy;
+  let best = null;
+  let bestScore = Infinity;
+  for (const member of aliveParty()) {
+    // Boss prefere o general um pouco mais; mobs comuns vão no mais perto.
+    const score = dist(enemy, member) - (enemy.type === "boss" && member.role === "main" ? 55 : 0);
+    if (score < bestScore) {
+      best = member;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function updateEnemies(dt) {
+  if (state.mode !== "playing") return;
+
+  for (const enemy of aliveEnemies()) {
+    const target = enemyTarget(enemy);
+    if (!target) continue;
+    enemy.facing = angleTo(enemy, target);
+    const distance = dist(enemy, target);
+
+    if (enemy.type === "boss") {
+      enemy.bossPhase = enemy.hp < enemy.maxHp * 0.45 ? 2 : 1;
+      enemy.slamTimer -= dt;
+      if (enemy.slamTimer <= 0) {
+        enemy.slamTimer = enemy.bossPhase === 2 ? 3.1 : 4.2;
+        state.telegraphs.push({
+          x: target.x,
+          y: target.y,
+          radius: enemy.bossPhase === 2 ? 128 : 108,
+          life: 1.05,
+          maxLife: 1.05,
+          damage: enemy.bossPhase === 2 ? 42 : 34,
+          owner: enemy,
+        });
+      }
+    }
+
+    if (enemy.windup > 0) {
+      enemy.windup -= dt;
+      if (enemy.windup <= 0) {
+        if (enemy.type === "shaman") {
+          const direction = normalize(target.x - enemy.x, target.y - enemy.y);
+          state.projectiles.push({
+            x: enemy.x,
+            y: enemy.y,
+            vx: direction.x * 330,
+            vy: direction.y * 330,
+            radius: 8,
+            damage: enemy.damage,
+            friendly: false,
+            color: "#d8b4fe",
+            life: 2.4,
+          });
+        } else if (distance <= enemy.range + target.radius + 18) {
+          damageParty(target, enemy.damage);
+        }
+        enemy.attackTimer = enemy.type === "boss" ? 1.15 : rand(0.95, 1.45);
+      }
+      continue;
+    }
+
+    const desiredRange = enemy.type === "shaman" ? 255 : enemy.range;
+    if (distance > desiredRange) {
+      const direction = normalize(target.x - enemy.x, target.y - enemy.y);
+      enemy.x += direction.x * enemy.speed * dt;
+      enemy.y += direction.y * enemy.speed * dt;
+    } else if (enemy.type === "shaman" && distance < 165) {
+      const direction = normalize(enemy.x - target.x, enemy.y - target.y);
+      enemy.x += direction.x * enemy.speed * 0.75 * dt;
+      enemy.y += direction.y * enemy.speed * 0.75 * dt;
+    } else if (enemy.attackTimer <= 0) {
+      enemy.windup = enemy.type === "boss" ? 0.55 : 0.42;
+    }
+    keepInArena(enemy);
+  }
+
+  // Áreas vermelhas do boss explodem quando o tempo acaba.
+  for (const telegraph of state.telegraphs) {
+    telegraph.life -= dt;
+    if (telegraph.life <= 0 && !telegraph.done) {
+      telegraph.done = true;
+      state.shake = Math.max(state.shake, 8);
+      burst(telegraph.x, telegraph.y, "#d95d5d", 42, 300);
+      for (const member of aliveParty()) {
+        if (Math.hypot(member.x - telegraph.x, member.y - telegraph.y) <= telegraph.radius + member.radius * 0.4) {
+          damageParty(member, telegraph.damage);
+        }
+      }
+    }
+  }
+  state.telegraphs = state.telegraphs.filter((t) => !t.done);
+}
+
+function updateProjectiles(dt) {
+  for (const projectile of state.projectiles) {
+    projectile.x += projectile.vx * dt;
+    projectile.y += projectile.vy * dt;
+    projectile.life -= dt;
+
+    if (projectile.friendly) {
+      for (const enemy of aliveEnemies()) {
+        if (Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y) <= projectile.radius + enemy.radius) {
+          damageEnemy(enemy, projectile.damage, mainCharacter());
+          if (!projectile.pierce) projectile.life = 0;
+          break;
+        }
+      }
+    } else {
+      for (const member of aliveParty()) {
+        if (Math.hypot(projectile.x - member.x, projectile.y - member.y) <= projectile.radius + member.radius) {
+          damageParty(member, projectile.damage);
+          projectile.life = 0;
+          break;
+        }
+      }
+    }
+  }
+  state.projectiles = state.projectiles.filter((p) => p.life > 0 && p.x > -40 && p.x < W + 40 && p.y > -40 && p.y < H + 40);
+}
+
+function updateParticles(dt) {
+  for (const particle of state.particles) {
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    particle.vx *= 0.9;
+    particle.vy *= 0.9;
+    particle.life -= dt;
+  }
+  state.particles = state.particles.filter((p) => p.life > 0);
+
+  for (const floater of state.floaters) {
+    floater.y += floater.vy * dt;
+    floater.life -= dt;
+  }
+  state.floaters = state.floaters.filter((f) => f.life > 0);
+}
+
+// ---------- entrada: teclado, mouse, touch e controle ----------
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * (W / rect.width),
+    y: (event.clientY - rect.top) * (H / rect.height),
+  };
+}
+
+canvas.addEventListener("mousemove", (event) => {
+  const point = canvasPoint(event);
+  input.mouse.x = point.x;
+  input.mouse.y = point.y;
+  if (state.focus) {
+    state.focus.x = clamp(point.x, ARENA.x, ARENA.x + ARENA.w);
+    state.focus.y = clamp(point.y, ARENA.y, ARENA.y + ARENA.h);
+  }
+});
+
+canvas.addEventListener("mousedown", (event) => {
+  if (state.mode === "menu" || state.mode === "dead") return;
+  if (state.focus) {
+    if (event.button === 0) confirmFocus();
+    if (event.button === 2) cancelFocus();
+    return;
+  }
+  if (event.button === 0) actionLight();
+  if (event.button === 2) startHeavyCharge();
+});
+
+window.addEventListener("mouseup", (event) => {
+  if (event.button === 2) releaseHeavyCharge();
+});
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+
+window.addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) event.preventDefault();
+  if (event.repeat) return;
+  input.keys.add(key);
+
+  if (key === "p" || key === "escape") {
+    if (state.focus) cancelFocus();
+    else state.paused = !state.paused;
+  }
+  if (key === "r" && state.mode === "victory") location.reload();
+  if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
+  if (key === "f") interact();
+  if (key === " ") actionJump();
+  if (key === "shift") actionRoll();
+
+  // Q/E = skills do general. Segurar 1 ou 2 transforma Q/E nas skills do contratado.
+  if (key === "q" || key === "e") {
+    const skillIndex = key === "q" ? 0 : 1;
+    if (input.keys.has("1")) tryUseSkill(1, skillIndex);
+    else if (input.keys.has("2")) tryUseSkill(2, skillIndex);
+    else tryUseSkill(0, skillIndex);
+  }
+});
+
+window.addEventListener("keyup", (event) => {
+  input.keys.delete(event.key.toLowerCase());
+});
+
+document.querySelectorAll(".class-card").forEach((button) => {
+  button.addEventListener("click", () => startGame(button.dataset.class));
+});
+
+function actionLight() {
+  if (state.focus) return confirmFocus();
+  if (state.mode === "prep") return spawnWave(state.wave + 1);
+  if (state.mode !== "playing") return;
+  performBasicAttack(mainCharacter(), false);
+}
+
+function startHeavyCharge() {
+  if (state.mode !== "playing" || state.focus) return;
+  input.chargeStartedAt = performance.now();
+}
+
+function releaseHeavyCharge() {
+  if (!input.chargeStartedAt || state.mode !== "playing") return;
+  const charge = clamp((performance.now() - input.chargeStartedAt) / 900, 0, 1);
+  input.chargeStartedAt = 0;
+  performBasicAttack(mainCharacter(), true, charge);
+}
+
+function actionJump() {
+  const main = mainCharacter();
+  if (!main || main.hp <= 0 || main.z > 0) return;
+  main.vz = 620;
+}
+
+function actionRoll() {
+  const main = mainCharacter();
+  if (!main || main.hp <= 0 || main.rollTimer > 0 || main.stamina < 18) return;
+  const move = currentMoveVector();
+  main.rollDirection = move.x || move.y ? move : { x: Math.cos(main.facing), y: Math.sin(main.facing) };
+  main.rollTimer = 0.34;
+  main.stamina -= 18;
+  burst(main.x, main.y, "#bfe3ff", 10, 130);
+}
+
+function interact() {
+  const main = mainCharacter();
+  if (!main) return;
+  if (Math.hypot(main.x - npc.x, main.y - npc.y) < 86) {
+    for (const member of state.party) healMember(member, 999);
+    toast("Ferreiro: “Trio remendado. Não morre de bobeira, general.”");
+    return;
+  }
+  if (state.mode === "prep") spawnWave(state.wave + 1);
+}
+
+function currentMoveVector() {
+  let x = input.touchMove.x;
+  let y = input.touchMove.y;
+  if (input.keys.has("a") || input.keys.has("arrowleft")) x -= 1;
+  if (input.keys.has("d") || input.keys.has("arrowright")) x += 1;
+  if (input.keys.has("w") || input.keys.has("arrowup")) y -= 1;
+  if (input.keys.has("s") || input.keys.has("arrowdown")) y += 1;
+
+  const gamepad = navigator.getGamepads?.()[0];
+  if (gamepad) {
+    const gx = Math.abs(gamepad.axes[0]) > 0.18 ? gamepad.axes[0] : 0;
+    const gy = Math.abs(gamepad.axes[1]) > 0.18 ? gamepad.axes[1] : 0;
+    x += gx;
+    y += gy;
+  }
+  return normalize(x, y);
+}
+
+function updatePlayer(dt) {
+  const main = mainCharacter();
+  if (!main || main.hp <= 0 || state.mode === "menu" || state.mode === "dead") return;
+
+  const move = currentMoveVector();
+  const gamepad = navigator.getGamepads?.()[0];
+  const sprinting = input.keys.has("shift") || gamepad?.buttons[1]?.pressed;
+  const speed = CLASSES[main.classId].speed * (state.time < main.buffUntil ? 1.15 : 1);
+
+  if (main.rollTimer > 0) {
+    main.x += main.rollDirection.x * 520 * dt;
+    main.y += main.rollDirection.y * 520 * dt;
+  } else if (!state.focus) {
+    const sprintScale = sprinting && main.stamina > 0 && (move.x || move.y) ? 1.45 : 1;
+    main.x += move.x * speed * sprintScale * dt;
+    main.y += move.y * speed * sprintScale * dt;
+    if (sprintScale > 1) main.stamina = clamp(main.stamina - 24 * dt, 0, 100);
+    else main.stamina = clamp(main.stamina + 22 * dt, 0, 100);
+  }
+
+  keepInArena(main);
+
+  // Mira: mouse no PC, analógico direito no controle, direção do movimento no touch.
+  if (gamepad && (Math.abs(gamepad.axes[2]) > 0.25 || Math.abs(gamepad.axes[3]) > 0.25)) {
+    main.facing = Math.atan2(gamepad.axes[3], gamepad.axes[2]);
+    if (state.focus) {
+      state.focus.x = clamp(state.focus.x + gamepad.axes[2] * 520 * dt, ARENA.x, ARENA.x + ARENA.w);
+      state.focus.y = clamp(state.focus.y + gamepad.axes[3] * 520 * dt, ARENA.y, ARENA.y + ARENA.h);
+    }
+  } else if (!document.body.classList.contains("touch")) {
+    main.facing = Math.atan2(input.mouse.y - main.y, input.mouse.x - main.x);
+  } else if (move.x || move.y) {
+    main.facing = Math.atan2(move.y, move.x);
+  }
+}
+
+// Mapeamento padrão Xbox: A0 B1 X2 Y3 LB4 RB5 LT6 RT7.
+function pollGamepad() {
+  const gamepad = navigator.getGamepads?.()[0];
+  if (!gamepad) return;
+  const pressed = gamepad.buttons.map((button) => button.pressed || button.value > 0.45);
+  const justPressed = (index) => pressed[index] && !input.gamepadPrevious[index];
+  const justReleased = (index) => !pressed[index] && input.gamepadPrevious[index];
+
+  if (state.mode === "menu" && justPressed(0)) startGame("knight");
+  if (state.mode === "prep" && justPressed(0)) spawnWave(state.wave + 1);
+
+  if (justPressed(5)) actionLight(); // RB
+  if (justPressed(7)) startHeavyCharge(); // RT
+  if (justReleased(7)) releaseHeavyCharge();
+  if (justPressed(1)) { // B
+    if (state.focus) cancelFocus();
+    else actionRoll();
+  }
+  if (justPressed(0) && state.mode === "playing") actionJump(); // A
+
+  // X/Y: sem modificador = general; LB = contratado 1; LT = contratado 2.
+  for (const [button, skillIndex] of [[2, 0], [3, 1]]) {
+    if (!justPressed(button)) continue;
+    if (pressed[4]) tryUseSkill(1, skillIndex);
+    else if (pressed[6]) tryUseSkill(2, skillIndex);
+    else if (button === 2 && state.mode === "prep") interact();
+    else tryUseSkill(0, skillIndex);
+  }
+
+  input.gamepadPrevious = pressed;
+}
+
+// Touch: joystick virtual + botões. Arrastar na arena move a mira do modo foco.
+function setupTouch() {
+  const joystick = document.getElementById("joystick");
+  const stick = document.getElementById("stick");
+  let joystickId = null;
+
+  const enableTouch = () => document.body.classList.add("touch");
+  window.addEventListener("touchstart", enableTouch, { passive: true });
+  if (window.matchMedia("(pointer: coarse)").matches) enableTouch();
+
+  joystick.addEventListener("pointerdown", (event) => {
+    joystickId = event.pointerId;
+    joystick.setPointerCapture(event.pointerId);
+  });
+  joystick.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== joystickId) return;
+    const rect = joystick.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const vector = normalize(dx, dy);
+    const magnitude = clamp(Math.hypot(dx, dy) / (rect.width / 2), 0, 1);
+    input.touchMove = { x: vector.x * magnitude, y: vector.y * magnitude };
+    stick.style.transform = `translate(calc(-50% + ${vector.x * magnitude * 34}px), calc(-50% + ${vector.y * magnitude * 34}px))`;
+  });
+  const resetJoystick = () => {
+    joystickId = null;
+    input.touchMove = { x: 0, y: 0 };
+    stick.style.transform = "translate(-50%, -50%)";
+  };
+  joystick.addEventListener("pointerup", resetJoystick);
+  joystick.addEventListener("pointercancel", resetJoystick);
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    const point = canvasPoint(event);
+    if (state.focus) {
+      state.focus.x = point.x;
+      state.focus.y = point.y;
+    }
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "touch" || !state.focus) return;
+    const point = canvasPoint(event);
+    state.focus.x = clamp(point.x, ARENA.x, ARENA.x + ARENA.w);
+    state.focus.y = clamp(point.y, ARENA.y, ARENA.y + ARENA.h);
+  });
+
+  const actions = {
+    light: actionLight,
+    heavy: () => { startHeavyCharge(); setTimeout(releaseHeavyCharge, 180); },
+    jump: actionJump,
+    roll: actionRoll,
+    skill1: () => tryUseSkill(0, 0),
+    skill2: () => tryUseSkill(0, 1),
+    companion1Skill1: () => tryUseSkill(1, 0),
+    companion1Skill2: () => tryUseSkill(1, 1),
+    companion2Skill1: () => tryUseSkill(2, 0),
+    companion2Skill2: () => tryUseSkill(2, 1),
+  };
+  document.querySelectorAll("[data-action]").forEach((button) => {
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      actions[button.dataset.action]?.();
+    });
+  });
+  document.getElementById("touch-confirm").addEventListener("click", confirmFocus);
+}
+setupTouch();
+
+// ---------- desenho ----------
+function roundRect(x, y, w, h, radius) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+}
+
+function drawArena() {
+  const gradient = ctx.createLinearGradient(0, 0, 0, H);
+  gradient.addColorStop(0, "#24382f");
+  gradient.addColorStop(1, "#16241f");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+
+  // Chão em grade inclinada simples: dá leitura de profundidade 2.5D.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  ctx.clip();
+  ctx.fillStyle = "#2d4a3a";
+  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  ctx.strokeStyle = "rgba(255,255,255,0.07)";
+  ctx.lineWidth = 1;
+  for (let x = ARENA.x - ARENA.h; x < ARENA.x + ARENA.w; x += 54) {
+    ctx.beginPath();
+    ctx.moveTo(x, ARENA.y + ARENA.h);
+    ctx.lineTo(x + ARENA.h * 0.45, ARENA.y);
+    ctx.stroke();
+  }
+  for (let y = ARENA.y; y <= ARENA.y + ARENA.h; y += 42) {
+    ctx.beginPath();
+    ctx.moveTo(ARENA.x, y);
+    ctx.lineTo(ARENA.x + ARENA.w, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = "rgba(232,184,75,0.75)";
+  ctx.lineWidth = 4;
+  roundRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h, 22);
+  ctx.stroke();
+
+  // Tochas nos cantos.
+  for (const [x, y] of [[ARENA.x + 18, ARENA.y + 18], [ARENA.x + ARENA.w - 18, ARENA.y + 18], [ARENA.x + 18, ARENA.y + ARENA.h - 18], [ARENA.x + ARENA.w - 18, ARENA.y + ARENA.h - 18]]) {
+    ctx.font = "24px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText("🔥", x, y + 8);
+  }
+}
+
+function drawBar(x, y, w, h, value, max, color) {
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  roundRect(x, y, w, h, h / 2);
+  ctx.fill();
+  ctx.fillStyle = color;
+  roundRect(x, y, w * clamp(value / max, 0, 1), h, h / 2);
+  ctx.fill();
+}
+
+function drawCharacter(entity, isEnemy = false) {
+  const bob = Math.sin(state.time * 7 + entity.x * 0.03) * 2;
+  const y = entity.y - (entity.z || 0) + bob;
+  const radius = entity.radius;
+
+  // Sombra no chão: mostra onde o personagem realmente está na arena.
+  ctx.fillStyle = "rgba(0,0,0,0.34)";
+  ctx.beginPath();
+  ctx.ellipse(entity.x, entity.y + radius * 0.82, radius * 0.9, radius * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (entity.hp <= 0) ctx.globalAlpha = 0.45;
+  if (entity.hurtTimer > 0) ctx.globalAlpha = 0.72;
+
+  // Corpo estilizado: círculo, capa/armadura e ícone da classe/facção.
+  ctx.fillStyle = entity.color;
+  ctx.beginPath();
+  ctx.arc(entity.x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = entity.role === "main" ? 4 : 2;
+  ctx.strokeStyle = entity.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.75)";
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(0,0,0,0.22)";
+  ctx.beginPath();
+  ctx.arc(entity.x, y + radius * 0.42, radius * 0.72, 0, Math.PI);
+  ctx.fill();
+
+  const icon = isEnemy ? entity.icon : CLASSES[entity.classId].icon;
+  ctx.font = `${Math.round(radius * 1.15)}px system-ui`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(icon, entity.x, y - 1);
+
+  // Direção que está olhando.
+  const fx = entity.x + Math.cos(entity.facing) * (radius + 12);
+  const fy = y + Math.sin(entity.facing) * (radius + 12);
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(entity.x, y);
+  ctx.lineTo(fx, fy);
+  ctx.stroke();
+
+  ctx.globalAlpha = 1;
+  ctx.font = "700 12px system-ui";
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "rgba(0,0,0,0.7)";
+  ctx.lineWidth = 3;
+  const label = isEnemy ? entity.name : `${entity.name} · ${entity.faction} ${CLASSES[entity.classId].label}`;
+  ctx.strokeText(label, entity.x, y - radius - 24);
+  ctx.fillText(label, entity.x, y - radius - 24);
+  drawBar(entity.x - 34, y - radius - 17, 68, 7, Math.max(0, entity.hp), entity.maxHp, isEnemy ? "#ff7b7b" : "#69db7c");
+
+  if (!isEnemy && entity.shield > 0) {
+    ctx.font = "13px system-ui";
+    ctx.fillText(`🛡️${Math.round(entity.shield)}`, entity.x, y + radius + 18);
+  }
+  if (isEnemy && state.time < entity.markedUntil) {
+    ctx.font = "18px system-ui";
+    ctx.fillText("🎯", entity.x, y - radius - 42);
+  }
+  if (isEnemy && entity.windup > 0) {
+    ctx.font = "24px system-ui";
+    ctx.fillText("❗", entity.x, y - radius - 48);
+  }
+}
+
+function drawNpc() {
+  ctx.fillStyle = "rgba(0,0,0,0.34)";
+  ctx.beginPath();
+  ctx.ellipse(npc.x, npc.y + 18, 24, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = npc.color;
+  ctx.beginPath();
+  ctx.arc(npc.x, npc.y, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = "27px system-ui";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(npc.icon, npc.x, npc.y);
+  ctx.font = "700 12px system-ui";
+  ctx.fillStyle = "#fff";
+  ctx.fillText("Ferreiro · F/X cura", npc.x, npc.y - 38);
+}
+
+function drawZonesAndTelegraphs() {
+  for (const zone of state.zones) {
+    ctx.fillStyle = zone.kind === "heal" ? "rgba(105,219,124,0.24)" : "rgba(220,252,231,0.20)";
+    ctx.strokeStyle = zone.kind === "heal" ? "#69db7c" : "#dcfce7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  for (const telegraph of state.telegraphs) {
+    const progress = 1 - telegraph.life / telegraph.maxLife;
+    ctx.fillStyle = "rgba(217,93,93,0.22)";
+    ctx.strokeStyle = "#ff7b7b";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(telegraph.x, telegraph.y, telegraph.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,80,80,0.38)";
+    ctx.beginPath();
+    ctx.arc(telegraph.x, telegraph.y, telegraph.radius * progress, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (state.focus) {
+    const skill = SKILLS[state.focus.skillId];
+    const caster = state.party[state.focus.memberIndex];
+    ctx.strokeStyle = "#e8b84b";
+    ctx.fillStyle = "rgba(232,184,75,0.20)";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(state.focus.x, state.focus.y, skill.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(232,184,75,0.8)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(caster.x, caster.y);
+    ctx.lineTo(state.focus.x, state.focus.y);
+    ctx.stroke();
+    ctx.font = "800 18px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(`${skill.icon} ${skill.name} — ataque confirma`, state.focus.x, state.focus.y - skill.radius - 14);
+  }
+}
+
+function drawHud() {
+  if (!state.party.length) return;
+
+  // Cartões do trio no topo.
+  state.party.forEach((member, index) => {
+    const x = 18 + index * 218;
+    const y = 14;
+    ctx.fillStyle = "rgba(10,13,22,0.78)";
+    roundRect(x, y, 204, 58, 14);
+    ctx.fill();
+    ctx.strokeStyle = member.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.2)";
+    ctx.stroke();
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = "800 14px system-ui";
+    ctx.fillStyle = "#fff";
+    const prefix = index === 0 ? "GENERAL" : `LB/LT ${index}`;
+    ctx.fillText(`${CLASSES[member.classId].icon} ${member.name} · ${prefix}`, x + 10, y + 20);
+    drawBar(x + 10, y + 27, 126, 9, Math.max(0, member.hp), member.maxHp, "#69db7c");
+    drawBar(x + 10, y + 40, 126, 7, member.mana, member.maxMana, "#74c0fc");
+    ctx.font = "700 12px system-ui";
+    ctx.fillStyle = "#d8d3c3";
+    ctx.fillText(`${Math.ceil(member.hp)}/${member.maxHp}`, x + 143, y + 36);
+  });
+
+  const main = mainCharacter();
+  ctx.textAlign = "right";
+  ctx.font = "800 16px system-ui";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(`Onda ${Math.max(1, state.wave)}/3 · ${"❤️".repeat(state.hearts)}`, W - 20, 28);
+  drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
+  ctx.font = "700 12px system-ui";
+  ctx.fillText("stamina", W - 20, 63);
+
+  const boss = aliveEnemies().find((enemy) => enemy.type === "boss");
+  if (boss) {
+    ctx.textAlign = "center";
+    ctx.font = "900 18px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(boss.name, W / 2, H - 58);
+    drawBar(W / 2 - 260, H - 48, 520, 14, boss.hp, boss.maxHp, "#ff6b6b");
+  }
+
+  // Skills na parte inferior: X/Y do general e dos dois contratados.
+  const labels = ["X", "Y", "LB+X", "LB+Y", "LT+X", "LT+Y"];
+  let slot = 0;
+  state.party.forEach((member, memberIndex) => {
+    CLASSES[member.classId].skills.forEach((skillId, skillIndex) => {
+      const skill = SKILLS[skillId];
+      const x = W / 2 - 255 + slot * 86;
+      const y = H - 78;
+      const cooldown = member.skillCooldowns[skillIndex];
+      ctx.fillStyle = cooldown > 0 || member.mana < skill.mana ? "rgba(35,38,48,0.88)" : "rgba(20,28,44,0.92)";
+      roundRect(x, y, 76, 62, 14);
+      ctx.fill();
+      ctx.strokeStyle = state.focus?.memberIndex === memberIndex && state.focus?.skillIndex === skillIndex ? "#e8b84b" : "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.font = "24px system-ui";
+      ctx.fillText(skill.icon, x + 38, y + 28);
+      ctx.font = "800 11px system-ui";
+      ctx.fillStyle = "#fff";
+      ctx.fillText(labels[slot], x + 38, y + 47);
+      ctx.font = "700 10px system-ui";
+      ctx.fillStyle = cooldown > 0 ? "#ffb3b3" : "#b9b4a7";
+      ctx.fillText(cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${skill.mana} mana`, x + 38, y + 59);
+      slot++;
+    });
+  });
+
+  if (state.mode === "prep") {
+    ctx.textAlign = "center";
+    ctx.font = "900 25px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = 5;
+    const text = state.wave === 0 ? "Enter / A para começar a onda 1" : `Enter / A para onda ${state.wave + 1}`;
+    ctx.strokeText(text, W / 2, 112);
+    ctx.fillText(text, W / 2, 112);
+  }
+
+  if (state.mode === "victory") {
+    ctx.fillStyle = "rgba(8,10,16,0.55)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center";
+    ctx.font = "900 54px system-ui";
+    ctx.fillStyle = "#e8b84b";
+    ctx.fillText("🏆 VITÓRIA DO TRIO", W / 2, H / 2 - 12);
+    ctx.font = "700 20px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Aperte R para recarregar e testar outra classe.", W / 2, H / 2 + 30);
+  }
+
+  if (state.paused) {
+    ctx.fillStyle = "rgba(8,10,16,0.62)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center";
+    ctx.font = "900 44px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("PAUSADO", W / 2, H / 2);
+  }
+}
+
+function draw() {
+  ctx.save();
+  if (state.shake > 0) {
+    ctx.translate(rand(-state.shake, state.shake), rand(-state.shake, state.shake));
+    state.shake *= 0.86;
+    if (state.shake < 0.2) state.shake = 0;
+  }
+
+  drawArena();
+  drawZonesAndTelegraphs();
+  drawNpc();
+
+  const drawables = [
+    ...state.party.map((entity) => ({ entity, enemy: false })),
+    ...state.enemies.map((entity) => ({ entity, enemy: true })),
+  ].sort((a, b) => a.entity.y - b.entity.y);
+  for (const item of drawables) drawCharacter(item.entity, item.enemy);
+
+  for (const projectile of state.projectiles) {
+    ctx.fillStyle = projectile.color;
+    ctx.beginPath();
+    ctx.arc(projectile.x, projectile.y, projectile.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.stroke();
+  }
+
+  for (const particle of state.particles) {
+    ctx.globalAlpha = clamp(particle.life / particle.maxLife, 0, 1);
+    ctx.fillStyle = particle.color;
+    ctx.beginPath();
+    ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.textAlign = "center";
+  ctx.font = "900 15px system-ui";
+  for (const floater of state.floaters) {
+    ctx.globalAlpha = clamp(floater.life, 0, 1);
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = 4;
+    ctx.strokeText(floater.text, floater.x, floater.y);
+    ctx.fillStyle = floater.color;
+    ctx.fillText(floater.text, floater.x, floater.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  drawHud();
+}
+
+// ---------- loop principal ----------
+let lastTimestamp = performance.now();
+function frame(timestamp) {
+  const realDt = clamp((timestamp - lastTimestamp) / 1000, 0, 0.033);
+  lastTimestamp = timestamp;
+  pollGamepad();
+
+  if (!state.paused && state.mode !== "menu") {
+    const dt = realDt * (state.focus ? CONFIG.focusTimeScale : 1);
+    state.time += dt;
+    updateTimers(dt);
+    updatePlayer(realDt); // general continua responsivo mesmo mirando magia
+    updateCompanions(dt);
+    updateEnemies(dt);
+    updateProjectiles(dt);
+    updateZones(dt);
+    updateParticles(realDt);
+    hideToastIfExpired();
+  }
+
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

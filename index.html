@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>RPG do General — Protótipo da Arena</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app">
+    <section id="stage" aria-label="Arena do protótipo">
+      <canvas id="game" width="960" height="540"></canvas>
+
+      <!-- Menu inicial: a classe do general define quais contratados entram no trio. -->
+      <div id="menu" class="overlay">
+        <div class="panel">
+          <p class="eyebrow">Protótipo jogável · browser · offline</p>
+          <h1>RPG do General</h1>
+          <p class="subtitle">Você movimenta o general e comanda as skills dos dois contratados.</p>
+          <div class="class-grid">
+            <button class="class-card" data-class="knight">
+              <span class="class-icon">🛡️</span>
+              <strong>Knight</strong>
+              <small>Você segura a linha.<br>Contrata arqueira + healer.</small>
+            </button>
+            <button class="class-card" data-class="archer">
+              <span class="class-icon">🏹</span>
+              <strong>Arqueiro</strong>
+              <small>Você bate de longe.<br>Contrata knight + healer.</small>
+            </button>
+            <button class="class-card" data-class="healer">
+              <span class="class-icon">✨</span>
+              <strong>Healer</strong>
+              <small>Você sustenta o trio.<br>Contrata knight + arqueira.</small>
+            </button>
+          </div>
+          <p class="hint">Teclado/mouse, touch e controle Xbox funcionam. No controle, aperte A para começar com Knight.</p>
+        </div>
+      </div>
+
+      <!-- Morte do general: fluxo falso de coração/anúncio, só para testar a monetização. -->
+      <div id="death" class="overlay hidden">
+        <div class="panel small">
+          <p class="eyebrow">Você caiu</p>
+          <h2>Reviver no lugar?</h2>
+          <p id="death-text">Corações: 3</p>
+          <button id="revive-heart" class="primary">Usar 1 coração</button>
+          <button id="revive-ad">Assistir anúncio premiado (fake) +1 coração</button>
+          <button id="revive-checkpoint">Voltar ao checkpoint da onda</button>
+        </div>
+      </div>
+
+      <div id="toast" class="hidden" role="status"></div>
+
+      <!-- Controles touch: aparecem em telas de toque ou quando o jogador toca na tela. -->
+      <div id="touch-controls" aria-hidden="true">
+        <div id="joystick"><div id="stick"></div></div>
+        <div id="touch-buttons">
+          <button data-action="companion1Skill1">C1·X</button>
+          <button data-action="companion1Skill2">C1·Y</button>
+          <button data-action="companion2Skill1">C2·X</button>
+          <button data-action="companion2Skill2">C2·Y</button>
+          <button data-action="skill1">X</button>
+          <button data-action="skill2">Y</button>
+          <button data-action="jump">Pulo</button>
+          <button data-action="roll">Rolar</button>
+          <button data-action="heavy">Pesado</button>
+          <button data-action="light" class="big">Leve</button>
+        </div>
+        <button id="touch-confirm" class="hidden">Confirmar magia</button>
+      </div>
+    </section>
+
+    <footer>
+      <span><strong>Controle:</strong> RB leve · RT pesado · B rola/corre · A pula · X/Y skills · LB/LT + X/Y contratados</span>
+      <span><strong>PC:</strong> WASD · mouse mira · clique leve/pesado · Shift rola/corre · Espaço pula · Q/E skills · segure 1 ou 2 + Q/E</span>
+    </footer>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
