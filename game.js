@@ -952,6 +952,20 @@ function performBasicAttack(member, heavy = false, charge = 0) {
   if (airborne) member.airAttackUsed = true;
 
   member.attackTimer = data.attackCooldown * (heavy ? 1.7 : 1);
+  if (member.role === "main") {
+    const reach = Math.max(data.range + 120, 260);
+    const target = nearestEnemy(member, reach);
+    if (target) {
+      member.facing = angleTo(member, target);
+      state.mainTargetId = target.id;
+      if (!data.projectileSpeed && dist(member, target) > data.range + target.radius) {
+        const step = normalize(target.x - member.x, target.y - member.y);
+        const lunge = Math.min(90, dist(member, target) - data.range - target.radius + 12);
+        member.x += step.x * lunge;
+        member.y += step.y * lunge;
+      }
+    }
+  }
   member.attackAnim = heavy ? 0.34 : 0.24;
   if (member.role === "main") playTone(heavy ? 190 : 330, heavy ? 0.14 : 0.07, "triangle", heavy ? 0.06 : 0.035);
   const buff = state.time < member.buffUntil ? 1.25 : 1;
