@@ -97,3 +97,13 @@ Pulo bem timed (alto) escapa dos golpes de chão.
   🛡️ **Orc Escudeiro:** bloqueia 70% do dano frontal — bate pelas costas ou usa área.
 - Contrato Difícil: ondas ganham reforço e o boss vira **Groth, o Devorador de
   Bandeiras**, mais rápido e invocando lobos na fase 2.
+
+## Região, arte e mapa-múndi
+
+- **Estrada da Floresta:** região 1920×1080 com câmera seguindo o general,
+  estrada, rio, floresta, encontros no caminho, acampamento que cura e
+  minimapa. Portão da vila → estrada → arena ao norte.
+- **Arte:** capa, chapéu de mago, capuz de ladino, elmo de knight, árvores em
+  camadas, rio, estrada e acampamento com fogueira.
+- **Mapa-múndi (M / Select / 🗺️):** vila, floresta e arena abertas; cidades
+  das 6 facções aparecem com nível pra desbloquear.

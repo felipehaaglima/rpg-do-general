@@ -352,6 +352,16 @@ body.touch #stage {
   padding: 8px 16px;
 }
 
+#touch-map {
+  position: absolute;
+  right: 18px;
+  top: 74px;
+  pointer-events: auto;
+  border-radius: 999px;
+  background: rgba(232, 220, 192, 0.9);
+  padding: 8px 14px;
+}
+
 #touch-confirm {
   position: absolute;
   left: 50%;

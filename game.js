@@ -250,6 +250,15 @@ const state = {
   reputation: 0,
   potions: 1,
   achievements: [],
+  camera: { x: 0, y: 0 },
+  mapOpen: false,
+};
+
+const REGION = {
+  w: 1920, h: 1080,
+  villageGate: { x: 960, y: 1010 },
+  arenaGate: { x: 960, y: 70 },
+  camp: { x: 420, y: 620 },
 };
 
 const TALENTS = {
@@ -617,6 +626,37 @@ function hireCandidate(candidate) {
     : `${candidate.name} contratado. Falta ${3 - state.party.length} guerreiro.`);
 }
 
+function enterRegion() {
+  state.scene = "region";
+  state.mode = "playing";
+  state.wave = 0;
+  state.enemies = [
+    createEnemy("wolf", 760, 760), createEnemy("goblin", 1160, 700),
+    createEnemy("goblinArcher", 560, 420), createEnemy("orc", 1320, 430),
+    createEnemy("shieldOrc", 960, 300), createEnemy("shaman", 1480, 640),
+  ];
+  state.party.forEach((member, index) => {
+    member.x = REGION.villageGate.x - 80 + index * 80;
+    member.y = REGION.villageGate.y - 90;
+    member.hp = member.maxHp;
+    member.downed = false;
+  });
+  toast("🌲 Estrada da Floresta: segue a estrada ao norte pra arena. Acampamento a oeste cura. M abre o mapa.", 6);
+}
+
+function backToVillage() {
+  state.scene = "village";
+  state.mode = "village";
+  state.enemies = [];
+  setupVillage();
+  state.party.forEach((member, index) => {
+    member.x = W / 2 - 80 + index * 80;
+    member.y = 150;
+  });
+  saveGame();
+  toast("De volta à vila.");
+}
+
 function enterArena() {
   state.scene = "arena";
   state.mode = "prep";
@@ -833,7 +873,7 @@ function damageEnemy(enemy, amount, source = null, options = {}) {
       state.gold += drop;
       addFloater(enemy.x, enemy.y - 82, `+${drop} ouro`, "#e8b84b", 15);
     }
-    if (aliveEnemies().length === 0 && state.mode === "playing") {
+    if (aliveEnemies().length === 0 && state.mode === "playing" && state.scene === "arena") {
       setTimeout(nextWaveOrVictory, 650);
     }
   }
@@ -1264,6 +1304,11 @@ document.getElementById("revive-checkpoint").addEventListener("click", () => {
 
 // ---------- atualização da simulação ----------
 function keepInArena(entity) {
+  if (state.scene === "region") {
+    entity.x = clamp(entity.x, 40 + entity.radius, REGION.w - 40 - entity.radius);
+    entity.y = clamp(entity.y, 40 + entity.radius, REGION.h - 40 - entity.radius);
+    return;
+  }
   entity.x = clamp(entity.x, ARENA.x + entity.radius, ARENA.x + ARENA.w - entity.radius);
   entity.y = clamp(entity.y, ARENA.y + entity.radius, ARENA.y + ARENA.h - entity.radius);
 }
@@ -1933,8 +1978,8 @@ canvas.addEventListener("mousemove", (event) => {
   input.mouse.x = point.x;
   input.mouse.y = point.y;
   if (state.focus) {
-    state.focus.x = clamp(point.x, ARENA.x, ARENA.x + ARENA.w);
-    state.focus.y = clamp(point.y, ARENA.y, ARENA.y + ARENA.h);
+    state.focus.x = point.x + state.camera.x;
+    state.focus.y = point.y + state.camera.y;
   }
 });
 
@@ -1980,6 +2025,7 @@ window.addEventListener("keydown", (event) => {
     else state.paused = !state.paused;
   }
   if (key === "r") usePotion();
+  if (key === "m") state.mapOpen = !state.mapOpen;
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
   if (key === keys.interact) interact();
   if (key === keys.jump) actionJump();
@@ -2110,7 +2156,7 @@ function interact() {
   if (state.scene === "village") {
     const candidate = state.candidates.find((c) => !c.hired && dist(main, c) < 78);
     if (candidate) return hireCandidate(candidate);
-    if (Math.hypot(main.x - VILLAGE.gate.x, main.y - VILLAGE.gate.y) < 92) return enterArena();
+    if (Math.hypot(main.x - VILLAGE.gate.x, main.y - VILLAGE.gate.y) < 92) return enterRegion();
     if (Math.hypot(main.x - VILLAGE.board.x, main.y - VILLAGE.board.y) < 82) {
       const next = state.contractTier % 3 + 1;
       const required = next === 2 ? 2 : next === 3 ? 4 : 1;
@@ -2160,6 +2206,18 @@ function interact() {
       return;
     }
     toast("Chega perto de um guerreiro, do quadro ou do portão e aperta X.");
+    return;
+  }
+
+  if (state.scene === "region") {
+    if (Math.hypot(main.x - REGION.arenaGate.x, main.y - REGION.arenaGate.y) < 96) return enterArena();
+    if (Math.hypot(main.x - REGION.villageGate.x, main.y - REGION.villageGate.y) < 96) return backToVillage();
+    if (Math.hypot(main.x - REGION.camp.x, main.y - REGION.camp.y) < 110) {
+      for (const member of state.party) healMember(member, 999);
+      toast("🏕️ Acampamento: trio descansado e curado.");
+      return;
+    }
+    toast("Segue a estrada: norte = arena do contrato, sul = vila, oeste = acampamento.");
     return;
   }
 
@@ -2237,7 +2295,7 @@ function updatePlayer(dt) {
       state.focus.y = clamp(state.focus.y + gamepad.axes[3] * 520 * dt, ARENA.y, ARENA.y + ARENA.h);
     }
   } else if (!document.body.classList.contains("touch")) {
-    main.facing = Math.atan2(input.mouse.y - main.y, input.mouse.x - main.x);
+    main.facing = Math.atan2(input.mouse.y + state.camera.y - main.y, input.mouse.x + state.camera.x - main.x);
   } else if (settings.autoAim && nearestEnemy(main, 460)) {
     main.facing = angleTo(main, nearestEnemy(main, 460));
   } else if (move.x || move.y) {
@@ -2272,6 +2330,7 @@ function pollGamepad() {
   if (state.mode === "prep" && justPressed(pad.jump)) spawnWave(state.wave + 1);
 
   if (justPressed(9)) usePotion(); // Start
+  if (justPressed(8)) state.mapOpen = !state.mapOpen; // Select
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
   if (justReleased(pad.heavy)) releaseHeavyCharge();
@@ -2341,8 +2400,8 @@ function setupTouch() {
   canvas.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "touch" || !state.focus) return;
     const point = canvasPoint(event);
-    state.focus.x = clamp(point.x, ARENA.x, ARENA.x + ARENA.w);
-    state.focus.y = clamp(point.y, ARENA.y, ARENA.y + ARENA.h);
+    state.focus.x = point.x + state.camera.x;
+    state.focus.y = point.y + state.camera.y;
   });
 
   const actions = {
@@ -2352,6 +2411,7 @@ function setupTouch() {
     roll: actionRoll,
     interact: () => interact(),
     potion: usePotion,
+    map: () => { state.mapOpen = !state.mapOpen; },
     skill1: () => tryUseSkill(0, 0),
     skill2: () => tryUseSkill(0, 1),
     companion1Skill1: () => tryUseSkill(1, 0),
@@ -2438,6 +2498,111 @@ function drawArena() {
     ctx.font = "24px system-ui";
     ctx.textAlign = "center";
     ctx.fillText("🔥", x, y + 8);
+  }
+}
+
+
+function drawTree(x, y, scale = 1) {
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 26 * scale, 30 * scale, 10 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#6b4a2f";
+  ctx.fillRect(x - 5 * scale, y, 10 * scale, 28 * scale);
+  for (const [dx, dy, r, color] of [[0, -34, 34, "#2f6b3a"], [-22, -16, 24, "#3a7d46"], [22, -16, 24, "#357544"], [0, -52, 22, "#459552"]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x + dx * scale, y + dy * scale, r * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(255,255,255,0.14)";
+  ctx.beginPath();
+  ctx.arc(x - 10 * scale, y - 44 * scale, 12 * scale, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawRegion() {
+  const gradient = ctx.createLinearGradient(0, 0, 0, REGION.h);
+  gradient.addColorStop(0, "#2c4a34");
+  gradient.addColorStop(1, "#1e3828");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, REGION.w, REGION.h);
+  // Manchas de grama determinísticas.
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 373) % REGION.w;
+    const y = (i * 541) % REGION.h;
+    ctx.fillStyle = i % 2 ? "rgba(255,255,255,0.045)" : "rgba(0,0,0,0.08)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, 70 + (i % 5) * 22, 26 + (i % 3) * 10, i, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Rio a leste.
+  ctx.strokeStyle = "rgba(96,165,250,0.55)";
+  ctx.lineWidth = 54;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(1620, -40);
+  ctx.bezierCurveTo(1480, 300, 1760, 620, 1580, REGION.h + 40);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(191,219,254,0.5)";
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  // Estrada norte-sul.
+  ctx.fillStyle = "#8a7355";
+  ctx.fillRect(REGION.w / 2 - 64, 0, 128, REGION.h);
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  for (let y = 20; y < REGION.h; y += 74) ctx.fillRect(REGION.w / 2 - 64, y, 128, 8);
+  ctx.fillStyle = "#a68a64";
+  ctx.fillRect(REGION.w / 2 - 46, 0, 92, REGION.h);
+  // Floresta dos dois lados.
+  for (let i = 0; i < 64; i++) {
+    const side = i % 2 ? 1 : -1;
+    const x = REGION.w / 2 + side * (190 + (i * 137) % 640);
+    const y = 60 + (i * 173) % (REGION.h - 120);
+    if (Math.hypot(x - REGION.camp.x, y - REGION.camp.y) < 170) continue;
+    drawTree(x, y, 0.85 + (i % 4) * 0.16);
+  }
+  // Acampamento.
+  const camp = REGION.camp;
+  ctx.fillStyle = "#7c5a3a";
+  ctx.beginPath();
+  ctx.moveTo(camp.x - 74, camp.y + 34);
+  ctx.lineTo(camp.x, camp.y - 62);
+  ctx.lineTo(camp.x + 74, camp.y + 34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#5d422a";
+  ctx.beginPath();
+  ctx.moveTo(camp.x - 24, camp.y + 34);
+  ctx.lineTo(camp.x, camp.y - 18);
+  ctx.lineTo(camp.x + 24, camp.y + 34);
+  ctx.closePath();
+  ctx.fill();
+  const flame = 12 + Math.sin(state.time * 9) * 3;
+  ctx.fillStyle = "#f59e0b";
+  ctx.beginPath();
+  ctx.arc(camp.x + 96, camp.y + 26, flame, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fde68a";
+  ctx.beginPath();
+  ctx.arc(camp.x + 96, camp.y + 22, flame * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = "900 19px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "rgba(0,0,0,0.7)";
+  ctx.lineWidth = 4;
+  ctx.strokeText("🏕️ Acampamento · cura", camp.x, camp.y - 84);
+  ctx.fillText("🏕️ Acampamento · cura", camp.x, camp.y - 84);
+  // Portões.
+  for (const [gate, label] of [[REGION.arenaGate, "⚔️ Arena do contrato"], [REGION.villageGate, "🏠 Vila"]]) {
+    ctx.fillStyle = "#4b3a28";
+    ctx.fillRect(gate.x - 86, gate.y - 18, 18, 74);
+    ctx.fillRect(gate.x + 68, gate.y - 18, 18, 74);
+    ctx.fillRect(gate.x - 92, gate.y - 34, 184, 20);
+    ctx.font = "900 20px system-ui";
+    ctx.strokeText(label, gate.x, gate.y - 52);
+    ctx.fillText(label, gate.x, gate.y - 52);
   }
 }
 
@@ -2612,6 +2777,16 @@ function drawCharacter(entity, isEnemy = false) {
     ctx.stroke();
   }
 
+  // Capa atrás do corpo.
+  if (!isEnemy) {
+    ctx.fillStyle = "rgba(20,24,38,0.85)";
+    ctx.beginPath();
+    ctx.moveTo(-bodyR * 0.72, -bodyR * 0.4);
+    ctx.quadraticCurveTo(0, bodyR * 1.55 + Math.sin(state.time * 6 + entity.x) * 4, bodyR * 0.72, -bodyR * 0.4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   // Tronco/armadura na cor da classe (inimigo na cor dele).
   ctx.fillStyle = entity.color;
   ctx.beginPath();
@@ -2673,6 +2848,33 @@ function drawCharacter(entity, isEnemy = false) {
       ctx.fill();
     }
   }
+  // Chapéu/capuz/elmo por classe.
+  const headR = bodyR * 0.52;
+  if (!isEnemy && entity.classId === "mage") {
+    ctx.fillStyle = "#5b3a8c";
+    ctx.beginPath();
+    ctx.moveTo(dirX * 3 - headR * 1.25, headY - headR * 0.35);
+    ctx.lineTo(dirX * 3 + headR * 0.25, headY - headR * 2.1);
+    ctx.lineTo(dirX * 3 + headR * 1.25, headY - headR * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#7c4dff";
+    ctx.beginPath();
+    ctx.ellipse(dirX * 3, headY - headR * 0.35, headR * 1.3, headR * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (!isEnemy && entity.classId === "rogue") {
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(dirX * 3, headY - headR * 0.18, headR * 1.08, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (!isEnemy && entity.classId === "knight") {
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(dirX * 3, headY - headR * 0.25, headR * 1.02, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+  }
+
   // Olhos na direção da mira.
   ctx.fillStyle = "#1c1c22";
   for (const side of [-1, 1]) {
@@ -2957,6 +3159,104 @@ function drawEffects() {
   ctx.globalAlpha = 1;
 }
 
+// Mapa-múndi: regiões e cidades das facções; o resto abre com nível/rank.
+const WORLD_REGIONS = [
+  { id: "vila", label: "🏠 Tua Vila", x: 480, y: 400, faction: null, unlock: "aberta" },
+  { id: "floresta", label: "🌲 Estrada da Floresta", x: 480, y: 300, faction: null, unlock: "aberta" },
+  { id: "arena", label: "⚔️ Arena de Groth", x: 480, y: 205, faction: null, unlock: "aberta" },
+  { id: "humanos", label: "🧑 Capital Humana", x: 250, y: 180, faction: "human", unlock: "Nv. 3" },
+  { id: "elfos", label: "🧝 Bosque Élfico", x: 715, y: 165, faction: "elf", unlock: "Nv. 3" },
+  { id: "orcs", label: "👹 Terras Orcs", x: 205, y: 360, faction: "orc", unlock: "Nv. 5" },
+  { id: "anoes", label: "🧔 Montanha Anã", x: 745, y: 345, faction: "dwarf", unlock: "Nv. 5" },
+  { id: "macacos", label: "🐒 Selva dos Macacos", x: 320, y: 470, faction: "monkey", unlock: "Nv. 7" },
+  { id: "draconianos", label: "🐉 Vulcão Draconiano", x: 650, y: 465, faction: "draconian", unlock: "Nv. 9" },
+];
+
+function drawWorldMap() {
+  ctx.fillStyle = "rgba(8,10,16,0.78)";
+  ctx.fillRect(0, 0, W, H);
+  const panel = { x: 90, y: 46, w: W - 180, h: H - 92 };
+  ctx.fillStyle = "#e8dcc0";
+  roundRect(panel.x, panel.y, panel.w, panel.h, 22);
+  ctx.fill();
+  ctx.strokeStyle = "#8a7355";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#4b3a28";
+  ctx.font = "900 27px system-ui";
+  ctx.fillText("🗺️ Mapa do Mundo", W / 2, panel.y + 42);
+  ctx.font = "700 14px system-ui";
+  ctx.fillText(`Rank ${reputationRank().label} · ${state.contractsWon} contratos · M / Select / 🗺️ fecha`, W / 2, panel.y + 66);
+  // Estradas entre regiões.
+  ctx.strokeStyle = "rgba(138,115,85,0.65)";
+  ctx.lineWidth = 4;
+  ctx.setLineDash([8, 7]);
+  for (const [a, b] of [[0,1],[1,2],[1,3],[1,4],[0,5],[0,6],[0,7],[0,8]]) {
+    ctx.beginPath();
+    ctx.moveTo(WORLD_REGIONS[a].x, WORLD_REGIONS[a].y);
+    ctx.lineTo(WORLD_REGIONS[b].x, WORLD_REGIONS[b].y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const currentId = state.scene === "village" ? "vila" : state.scene === "region" ? "floresta" : "arena";
+  for (const region of WORLD_REGIONS) {
+    const isCurrent = region.id === currentId;
+    const isHome = region.faction && region.faction === state.factionId;
+    const locked = region.unlock !== "aberta";
+    ctx.fillStyle = isCurrent ? "#e8b84b" : locked ? "rgba(120,105,80,0.55)" : "#fff7e0";
+    ctx.beginPath();
+    ctx.arc(region.x, region.y, isCurrent ? 17 : 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#8a7355";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#4b3a28";
+    ctx.font = "900 15px system-ui";
+    ctx.fillText(region.label, region.x, region.y - 24);
+    ctx.font = "700 12px system-ui";
+    ctx.fillStyle = isCurrent ? "#92600a" : "#7c6a4f";
+    ctx.fillText(isCurrent ? "▼ tu estás aqui" : isHome ? "tua facção" : locked ? `🔒 ${region.unlock}` : "aberta",
+      region.x, region.y + 32);
+  }
+}
+
+function drawMinimap() {
+  if (state.scene !== "region") return;
+  const box = { x: W - 176, y: 86, w: 156, h: 88 };
+  ctx.fillStyle = "rgba(10,13,22,0.72)";
+  roundRect(box.x, box.y, box.w, box.h, 12);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const px = (x) => box.x + (x / REGION.w) * box.w;
+  const py = (y) => box.y + (y / REGION.h) * box.h;
+  ctx.fillStyle = "#a68a64";
+  ctx.fillRect(px(REGION.w / 2 - 64), box.y, (128 / REGION.w) * box.w, box.h);
+  ctx.font = "12px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("⚔️", px(REGION.arenaGate.x), py(REGION.arenaGate.y) + 4);
+  ctx.fillText("🏠", px(REGION.villageGate.x), py(REGION.villageGate.y) + 4);
+  ctx.fillText("🏕️", px(REGION.camp.x), py(REGION.camp.y) + 4);
+  for (const enemy of aliveEnemies()) {
+    ctx.fillStyle = "#ff7b7b";
+    ctx.beginPath();
+    ctx.arc(px(enemy.x), py(enemy.y), 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const main = mainCharacter();
+  if (main) {
+    ctx.fillStyle = "#e8b84b";
+    ctx.beginPath();
+    ctx.arc(px(main.x), py(main.y), 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.stroke();
+  }
+}
+
+
 function drawHud() {
   if (!state.party.length) return;
 
@@ -3081,7 +3381,7 @@ function drawHud() {
     ctx.lineWidth = 5;
     const objective = state.party.length < 3
       ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : inputLabel(currentInputKind() === "gamepad" ? "skill1" : "interact")} perto deles`
-      : `Trio pronto: contrato ${CONTRACTS[state.contractTier].label} no portão ao norte`;
+      : `Trio pronto: portão ao norte → estrada → arena (${CONTRACTS[state.contractTier].label})`;
     ctx.strokeText(objective, W / 2, 112);
     ctx.fillText(objective, W / 2, 112);
   }
@@ -3123,8 +3423,21 @@ function drawHud() {
   }
 }
 
+function updateCamera() {
+  const main = mainCharacter();
+  if (state.scene === "region" && main) {
+    state.camera.x = clamp(main.x - W / 2, 0, REGION.w - W);
+    state.camera.y = clamp(main.y - H / 2, 0, REGION.h - H);
+  } else {
+    state.camera.x = 0;
+    state.camera.y = 0;
+  }
+}
+
 function draw() {
+  updateCamera();
   ctx.save();
+  ctx.translate(-state.camera.x, -state.camera.y);
   if (state.shake > 0) {
     ctx.translate(rand(-state.shake, state.shake), rand(-state.shake, state.shake));
     state.shake *= 0.86;
@@ -3132,7 +3445,10 @@ function draw() {
   }
 
   if (state.scene === "village") drawVillage();
-  else {
+  else if (state.scene === "region") {
+    drawRegion();
+    drawZonesAndTelegraphs();
+  } else {
     drawArena();
     drawZonesAndTelegraphs();
     drawNpc();
@@ -3176,6 +3492,8 @@ function draw() {
   ctx.globalAlpha = 1;
   ctx.restore();
   drawHud();
+  drawMinimap();
+  if (state.mapOpen) drawWorldMap();
 }
 
 // ---------- loop principal ----------
