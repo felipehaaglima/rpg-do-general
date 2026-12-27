@@ -1532,6 +1532,24 @@ function applySettings() {
   if (settings.mode === "auto" && lastInputKind) document.body.classList.toggle("touch", lastInputKind === "touch");
 }
 
+function currentInputKind() {
+  if (settings.mode !== "auto") return settings.mode;
+  return lastInputKind || (document.body.classList.contains("touch") ? "touch" : "keyboard");
+}
+
+function inputLabel(action) {
+  if (currentInputKind() === "gamepad") return PAD_NAMES[settings.pad[action]] || "?";
+  return keyName(settings.keys[action]);
+}
+
+function skillInputLabels() {
+  const s1 = inputLabel("skill1");
+  const s2 = inputLabel("skill2");
+  const m1 = inputLabel("mod1");
+  const m2 = inputLabel("mod2");
+  return [s1, s2, `${m1}+${s1}`, `${m1}+${s2}`, `${m2}+${s1}`, `${m2}+${s2}`];
+}
+
 function keyName(key) {
   return key === " " ? "Espaço" : key === "shift" ? "Shift" : key.toUpperCase();
 }
@@ -2591,7 +2609,7 @@ function drawHud() {
   if (bossBar && state.scene === "arena") {
     const barW = 620;
     const barX = (W - barW) / 2;
-    const barY = H - 44;
+    const barY = 116;
     ctx.fillStyle = "rgba(10,13,22,0.82)";
     roundRect(barX - 12, barY - 30, barW + 24, 58, 14);
     ctx.fill();
@@ -2615,19 +2633,42 @@ function drawHud() {
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
 
-  const boss = aliveEnemies().find((enemy) => enemy.type === "boss");
-  if (boss) {
-    ctx.textAlign = "center";
-    ctx.font = "900 18px system-ui";
-    ctx.fillStyle = "#fff";
-    ctx.fillText(boss.name, W / 2, H - 58);
-    drawBar(W / 2 - 260, H - 48, 520, 14, boss.hp, boss.maxHp, "#ff6b6b");
+  // Referência do input que a pessoa está usando (não são botões touch).
+  if (!document.body.classList.contains("touch")) {
+    const kind = currentInputKind();
+    const items = kind === "gamepad"
+      ? [["🕹️", "mover"], [inputLabel("light"), "leve"], [inputLabel("heavy"), "pesado"],
+         [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
+         [inputLabel("skill1"), "interagir/skill"]]
+      : [["WASD", "mover"], [`${inputLabel("light")}/clique`, "leve"], [`${inputLabel("heavy")}/clique dir.`, "pesado"],
+         [inputLabel("roll"), "rolar/correr"], [inputLabel("jump"), "pular"],
+         [inputLabel("interact"), "interagir"]];
+    ctx.font = "800 13px system-ui";
+    const widths = items.map(([btn, label]) => ctx.measureText(`${btn} ${label}`).width + 34);
+    const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 8;
+    let chipX = (W - total) / 2;
+    const chipY = H - 116;
+    items.forEach(([btn, label], i) => {
+      ctx.fillStyle = "rgba(10,13,22,0.72)";
+      roundRect(chipX, chipY, widths[i], 28, 14);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#e8b84b";
+      const btnW = ctx.measureText(btn).width;
+      ctx.fillText(btn, chipX + 12 + btnW / 2, chipY + 19);
+      ctx.fillStyle = "#e7e2d4";
+      ctx.fillText(label, chipX + 18 + btnW + ctx.measureText(label).width / 2, chipY + 19);
+      chipX += widths[i] + 8;
+    });
   }
 
-  // Skills na parte inferior: X/Y do general e dos dois contratados.
+  // Skills na parte inferior: skills do general e dos dois contratados.
   // No touch os botões na tela já cumprem esse papel, então a barra some.
   if (!document.body.classList.contains("touch")) {
-  const labels = ["X", "Y", "LB+X", "LB+Y", "LT+X", "LT+Y"];
+  const labels = skillInputLabels();
   let slot = 0;
   state.party.forEach((member, memberIndex) => {
     CLASSES[member.classId].skills.forEach((skillId, skillIndex) => {
@@ -2662,7 +2703,7 @@ function drawHud() {
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
     ctx.lineWidth = 5;
     const objective = state.party.length < 3
-      ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — X perto deles`
+      ? `Contrata ${3 - state.party.length} guerreiro(s) na praça — ${currentInputKind() === "touch" ? "✋ Usar" : inputLabel(currentInputKind() === "gamepad" ? "skill1" : "interact")} perto deles`
       : "Trio pronto: entra pelo portão ao norte";
     ctx.strokeText(objective, W / 2, 112);
     ctx.fillText(objective, W / 2, 112);
@@ -2675,9 +2716,10 @@ function drawHud() {
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
     ctx.lineWidth = 5;
     const touch = document.body.classList.contains("touch");
+    const startBtn = currentInputKind() === "gamepad" ? inputLabel("jump") : "Enter";
     const text = touch
       ? `Toque em Leve para a onda ${state.wave + 1}`
-      : state.wave === 0 ? "Enter / A para começar a onda 1" : `Enter / A para onda ${state.wave + 1}`;
+      : state.wave === 0 ? `${startBtn} para começar a onda 1` : `${startBtn} para onda ${state.wave + 1}`;
     ctx.strokeText(text, W / 2, 112);
     ctx.fillText(text, W / 2, 112);
   }
