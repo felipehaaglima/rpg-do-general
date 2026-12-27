@@ -2789,6 +2789,76 @@ function roundRect(x, y, w, h, radius) {
   ctx.roundRect(x, y, w, h, radius);
 }
 
+// Arte do mapa no mesmo pixel art elaborado dos personagens.
+function seeded(a, b) { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); }
+function grassTiles(x0, y0, w, h, tile = 32) {
+  for (let ty = y0; ty < y0 + h; ty += tile) for (let tx = x0; tx < x0 + w; tx += tile) {
+    const n = seeded(tx, ty);
+    ctx.fillStyle = n > 0.66 ? "#33512f" : n > 0.33 ? "#2c472b" : "#263f27";
+    ctx.fillRect(tx, ty, tile, tile);
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.fillRect(tx, ty, tile, 3);
+    // tufos e flores em pixels
+    for (let i = 0; i < 5; i++) {
+      const gx = tx + seeded(tx+i, ty)*tile, gy = ty + seeded(tx, ty+i)*tile;
+      ctx.fillStyle = i ? "#477a3d" : "#5c9448";
+      ctx.fillRect(gx, gy, 2, 6); ctx.fillRect(gx+3, gy+2, 2, 5); ctx.fillRect(gx-3, gy+3, 2, 4);
+    }
+    if (n > 0.86) { ctx.fillStyle = n > 0.94 ? "#e8b84b" : "#d98cb3";
+      ctx.fillRect(tx+tile*0.6, ty+tile*0.4, 4, 4); ctx.fillStyle="#fff3c4";
+      ctx.fillRect(tx+tile*0.6+1, ty+tile*0.4+1, 2, 2); }
+  }
+}
+function cobbleArea(x0, y0, w, h, tile = 34) {
+  for (let ty = y0; ty < y0 + h; ty += tile) for (let tx = x0; tx < x0 + w; tx += tile) {
+    const n = seeded(tx*2, ty*2);
+    ctx.fillStyle = n > 0.6 ? "#7d6a4e" : n > 0.3 ? "#71603f" : "#665636";
+    ctx.beginPath(); ctx.ellipse(tx+tile/2, ty+tile/2, tile*0.46, tile*0.38, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "rgba(255,240,200,0.16)";
+    ctx.beginPath(); ctx.ellipse(tx+tile*0.38, ty+tile*0.36, tile*0.2, tile*0.12, -0.4, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = "rgba(30,22,14,0.35)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(tx+tile/2, ty+tile/2, tile*0.46, tile*0.38, 0, 0, Math.PI*2); ctx.stroke();
+  }
+}
+function stoneFloor(x0, y0, w, h, tile = 46) {
+  for (let ty = y0; ty < y0 + h; ty += tile) for (let tx = x0; tx < x0 + w; tx += tile) {
+    const n = seeded(tx, ty*3);
+    ctx.fillStyle = n > 0.62 ? "#3d4a44" : n > 0.3 ? "#35423d" : "#2d3834";
+    ctx.fillRect(tx+1, ty+1, tile-2, tile-2);
+    ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fillRect(tx+1, ty+1, tile-2, 4);
+    ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(tx+1, ty+tile-6, tile-2, 5);
+    if (n > 0.78) { ctx.strokeStyle="rgba(0,0,0,0.4)"; ctx.lineWidth=1.6;
+      ctx.beginPath(); ctx.moveTo(tx+8, ty+tile-8); ctx.lineTo(tx+tile*0.5, ty+tile*0.55);
+      ctx.lineTo(tx+tile-10, ty+tile*0.7); ctx.stroke(); }
+    if (n < 0.16) { ctx.fillStyle="rgba(90,140,80,0.5)";
+      ctx.fillRect(tx+6, ty+tile-12, 12, 5); ctx.fillRect(tx+10, ty+tile-17, 5, 6); }
+  }
+}
+function pixelTorch(x, y) {
+  const flick = Math.sin(state.time*11 + x)*2;
+  ctx.fillStyle = "rgba(245,158,11,0.20)";
+  ctx.beginPath(); ctx.arc(x, y-16, 34+flick, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#4a3826"; ctx.fillRect(x-3, y-8, 6, 22);
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x-6, y-13, 12, 7);
+  ctx.fillStyle = "#f59e0b";
+  ctx.beginPath(); ctx.moveTo(x-7, y-12); ctx.quadraticCurveTo(x+flick, y-34, x+7, y-12);
+  ctx.quadraticCurveTo(x, y-6, x-7, y-12); ctx.fill();
+  ctx.fillStyle = "#fde68a";
+  ctx.beginPath(); ctx.moveTo(x-3.4, y-12); ctx.quadraticCurveTo(x+flick*0.6, y-25, x+3.4, y-12);
+  ctx.quadraticCurveTo(x, y-8, x-3.4, y-12); ctx.fill();
+}
+function pixelBanner(x, y, color) {
+  ctx.fillStyle = "#3d2c1c"; ctx.fillRect(x-2, y-34, 4, 68);
+  const wave = Math.sin(state.time*3 + x)*3;
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(x+2, y-32); ctx.lineTo(x+30+wave, y-27);
+  ctx.lineTo(x+30+wave, y+8); ctx.lineTo(x+16, y+1); ctx.lineTo(x+2, y+10);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(x+2, y-32, 26+wave, 5);
+  ctx.fillStyle = "#e8b84b"; ctx.beginPath(); ctx.arc(x+15+wave*0.5, y-12, 6, 0, Math.PI*2); ctx.fill();
+}
+
+
 function drawArena() {
   const gradient = ctx.createLinearGradient(0, 0, 0, H);
   gradient.addColorStop(0, "#24382f");
@@ -2801,8 +2871,7 @@ function drawArena() {
   ctx.beginPath();
   ctx.rect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
   ctx.clip();
-  ctx.fillStyle = "#2d4a3a";
-  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  stoneFloor(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
   ctx.strokeStyle = "rgba(255,255,255,0.07)";
   ctx.lineWidth = 1;
   for (let x = ARENA.x - ARENA.h; x < ARENA.x + ARENA.w; x += 54) {
@@ -2824,40 +2893,50 @@ function drawArena() {
   roundRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h, 22);
   ctx.stroke();
 
-  // Tochas nos cantos.
-  for (const [x, y] of [[ARENA.x + 18, ARENA.y + 18], [ARENA.x + ARENA.w - 18, ARENA.y + 18], [ARENA.x + 18, ARENA.y + ARENA.h - 18], [ARENA.x + ARENA.w - 18, ARENA.y + ARENA.h - 18]]) {
-    ctx.font = "24px system-ui";
-    ctx.textAlign = "center";
-    ctx.fillText("🔥", x, y + 8);
-  }
+  // Emblema central gasto no piso.
+  ctx.strokeStyle = "rgba(232,184,75,0.30)"; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(W/2, H/2+10, 74, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(W/2, H/2+10, 52, 0, Math.PI*2); ctx.stroke();
+  ctx.fillStyle = "rgba(232,184,75,0.20)";
+  ctx.beginPath(); ctx.moveTo(W/2, H/2-34); ctx.lineTo(W/2+13, H/2+10);
+  ctx.lineTo(W/2, H/2+54); ctx.lineTo(W/2-13, H/2+10); ctx.closePath(); ctx.fill();
+  pixelBanner(ARENA.x+36, ARENA.y+52, "#7a2e35");
+  pixelBanner(ARENA.x+ARENA.w-66, ARENA.y+52, "#315a9e");
+  for (const [x, y] of [[ARENA.x + 22, ARENA.y + 34], [ARENA.x + ARENA.w - 22, ARENA.y + 34], [ARENA.x + 22, ARENA.y + ARENA.h - 22], [ARENA.x + ARENA.w - 22, ARENA.y + ARENA.h - 22]]) pixelTorch(x, y);
 }
 
 
 function drawTree(x, y, scale = 1) {
-  ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + 26 * scale, 30 * scale, 10 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#6b4a2f";
-  ctx.fillRect(x - 5 * scale, y, 10 * scale, 28 * scale);
-  for (const [dx, dy, r, color] of [[0, -34, 34, "#2f6b3a"], [-22, -16, 24, "#3a7d46"], [22, -16, 24, "#357544"], [0, -52, 22, "#459552"]]) {
+  ctx.fillStyle = "rgba(0,0,0,0.30)";
+  ctx.beginPath(); ctx.ellipse(x+6*scale, y+30*scale, 34*scale, 11*scale, 0, 0, Math.PI*2); ctx.fill();
+  // tronco com raízes e casca
+  ctx.fillStyle = "#4a3421";
+  ctx.beginPath(); ctx.moveTo(x-8*scale, y+30*scale); ctx.lineTo(x-4*scale, y-8*scale);
+  ctx.lineTo(x+5*scale, y-8*scale); ctx.lineTo(x+9*scale, y+30*scale);
+  ctx.lineTo(x+15*scale, y+34*scale); ctx.lineTo(x-15*scale, y+34*scale); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x-3*scale, y-6*scale, 4*scale, 36*scale);
+  ctx.strokeStyle = "#3a2817"; ctx.lineWidth = 2*scale;
+  ctx.beginPath(); ctx.moveTo(x, y-4*scale); ctx.lineTo(x-16*scale, y-22*scale);
+  ctx.moveTo(x+2*scale, y-6*scale); ctx.lineTo(x+18*scale, y-26*scale); ctx.stroke();
+  // copa em camadas com luz
+  const sway = Math.sin(state.time*1.4 + x*0.05)*1.6*scale;
+  for (const [dx, dy, r, color] of [[0,-36,36,"#27512f"],[-24,-18,25,"#2f6138"],[24,-18,25,"#2b5833"],
+      [-13,-48,24,"#357544"],[14,-50,23,"#3a7d46"],[0,-62,21,"#459552"]]) {
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x + dx * scale, y + dy * scale, r * scale, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(x+(dx+sway)*scale, y+dy*scale, r*scale, 0, Math.PI*2); ctx.fill();
   }
-  ctx.fillStyle = "rgba(255,255,255,0.14)";
-  ctx.beginPath();
-  ctx.arc(x - 10 * scale, y - 44 * scale, 12 * scale, 0, Math.PI * 2);
-  ctx.fill();
+  for (let i=0;i<14;i++) {
+    const lx = x + (seeded(x+i,y)-0.5)*62*scale, ly = y - (24+seeded(x,y+i)*48)*scale;
+    ctx.fillStyle = i%3 ? "rgba(140,210,120,0.5)" : "rgba(255,220,130,0.55)";
+    ctx.fillRect(lx, ly, 4*scale, 3*scale);
+  }
 }
 
 function drawRegion() {
   const gradient = ctx.createLinearGradient(0, 0, 0, REGION.h);
   gradient.addColorStop(0, "#2c4a34");
   gradient.addColorStop(1, "#1e3828");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, REGION.w, REGION.h);
+  grassTiles(0, 0, REGION.w, REGION.h, 40);
   // Manchas de grama determinísticas.
   for (let i = 0; i < 90; i++) {
     const x = (i * 373) % REGION.w;
@@ -2879,8 +2958,7 @@ function drawRegion() {
   ctx.lineWidth = 8;
   ctx.stroke();
   // Estrada norte-sul.
-  ctx.fillStyle = "#8a7355";
-  ctx.fillRect(REGION.w / 2 - 64, 0, 128, REGION.h);
+  cobbleArea(REGION.w / 2 - 64, 0, 128, REGION.h, 36);
   ctx.fillStyle = "rgba(0,0,0,0.12)";
   for (let y = 20; y < REGION.h; y += 74) ctx.fillRect(REGION.w / 2 - 64, y, 128, 8);
   ctx.fillStyle = "#a68a64";
@@ -2942,15 +3020,16 @@ function drawVillage() {
   const gradient = ctx.createLinearGradient(0, 0, 0, H);
   gradient.addColorStop(0, "#33482e");
   gradient.addColorStop(1, "#22331f");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, W, H);
-
-  // Praça de terra e caminho até o portão.
-  ctx.fillStyle = "#8a7350";
-  ctx.beginPath();
-  ctx.ellipse(W / 2, 340, 300, 150, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillRect(W / 2 - 52, 70, 104, 300);
+  grassTiles(0, 0, W, H, 32);
+  // Praça de paralelepípedo e caminho até o portão.
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(W / 2, 340, 300, 150, 0, 0, Math.PI * 2); ctx.clip();
+  cobbleArea(W/2-300, 190, 600, 300, 34);
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(W/2-52, 70, 104, 300); ctx.clip();
+  cobbleArea(W/2-52, 70, 104, 300, 34); ctx.restore();
+  ctx.strokeStyle = "rgba(40,30,18,0.5)"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(W / 2, 340, 300, 150, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = "rgba(0,0,0,0.12)";
   for (let i = 0; i < 26; i++) {
     ctx.beginPath();
@@ -2960,9 +3039,17 @@ function drawVillage() {
 
   // Casas com telhado.
   for (const house of VILLAGE.houses) {
-    ctx.fillStyle = "#6b543a";
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath(); ctx.ellipse(house.x+house.w/2+8, house.y+house.h+8, house.w*0.58, 13, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "#8a7358";
     roundRect(house.x, house.y + 26, house.w, house.h - 26, 8);
     ctx.fill();
+    ctx.fillStyle = "rgba(255,244,214,0.35)";
+    ctx.fillRect(house.x+4, house.y+30, house.w-8, 8);
+    ctx.strokeStyle = "#5d422a"; ctx.lineWidth = 5;
+    ctx.strokeRect(house.x+3, house.y+29, house.w-6, house.h-32);
+    ctx.beginPath(); ctx.moveTo(house.x+3, house.y+house.h-4); ctx.lineTo(house.x+house.w-3, house.y+32);
+    ctx.moveTo(house.x+house.w-3, house.y+house.h-4); ctx.lineTo(house.x+3, house.y+32); ctx.stroke();
     ctx.fillStyle = "#8c4a3a";
     ctx.beginPath();
     ctx.moveTo(house.x - 10, house.y + 34);
@@ -2972,22 +3059,24 @@ function drawVillage() {
     ctx.fill();
     ctx.fillStyle = "#3d2c1c";
     ctx.fillRect(house.x + house.w / 2 - 15, house.y + house.h - 44, 30, 44);
-    ctx.fillStyle = "#ffd98a";
-    ctx.fillRect(house.x + 18, house.y + 46, 24, 22);
-    ctx.fillRect(house.x + house.w - 42, house.y + 46, 24, 22);
+    for (const wx of [house.x + 18, house.x + house.w - 42]) {
+      ctx.fillStyle = "#3d2c1c"; ctx.fillRect(wx-3, house.y+43, 30, 28);
+      ctx.fillStyle = "#ffd98a"; ctx.fillRect(wx, house.y+46, 24, 22);
+      ctx.fillStyle = "#fff3c4"; ctx.fillRect(wx+3, house.y+49, 8, 7);
+      ctx.strokeStyle = "#3d2c1c"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(wx+12, house.y+46); ctx.lineTo(wx+12, house.y+68);
+      ctx.moveTo(wx, house.y+57); ctx.lineTo(wx+24, house.y+57); ctx.stroke();
+      ctx.fillStyle = "#7a2e35"; ctx.fillRect(wx-4, house.y+69, 32, 6);
+      ctx.fillStyle = "#d98cb3"; ctx.fillRect(wx+2, house.y+66, 5, 5); ctx.fillRect(wx+16, house.y+66, 5, 5);
+    }
+    // telhas
+    ctx.strokeStyle = "rgba(60,28,20,0.55)"; ctx.lineWidth = 2.4;
+    for (let i=1;i<5;i++) { ctx.beginPath();
+      ctx.moveTo(house.x-10+i*4, house.y+34-i*8); ctx.lineTo(house.x+house.w+10-i*4, house.y+34-i*8); ctx.stroke(); }
   }
 
   // Árvores.
-  for (const [x, y] of [[52, 250], [W - 52, 250], [120, 500], [W - 120, 500], [300, 96], [W - 300, 96]]) {
-    ctx.fillStyle = "#5a4230";
-    ctx.fillRect(x - 5, y, 10, 26);
-    ctx.fillStyle = "#3f6b35";
-    ctx.beginPath();
-    ctx.arc(x, y - 16, 30, 0, Math.PI * 2);
-    ctx.arc(x - 22, y + 2, 21, 0, Math.PI * 2);
-    ctx.arc(x + 22, y + 2, 21, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  for (const [x, y] of [[52, 250], [W - 52, 250], [120, 500], [W - 120, 500], [300, 96], [W - 300, 96]]) drawTree(x, y, 0.82);
 
   // Poço no centro da praça.
   ctx.fillStyle = "#7d7d84";
