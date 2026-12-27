@@ -3189,6 +3189,31 @@ function drawEffects() {
     }
   });
 
+  // Segurando LB/LT: anel roxo pulsante e seta no guerreiro selecionado.
+  const selectedIndex = selectedCompanionIndex();
+  if (selectedIndex && state.party[selectedIndex]) {
+    const member = state.party[selectedIndex];
+    const pulse = 1 + Math.sin(state.time * 8) * 0.12;
+    ctx.strokeStyle = "#b07fe8";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(member.x, member.y + member.radius * 0.86,
+      member.radius * 1.45 * pulse, member.radius * 0.58 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const bounce = Math.sin(state.time * 7) * 4;
+    ctx.font = "900 17px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e5d4ff";
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = 4;
+    const modLabel = currentInputKind() === "keyboard"
+      ? settings.keys[selectedIndex === 1 ? "mod1" : "mod2"].toUpperCase()
+      : PAD_NAMES[settings.pad[selectedIndex === 1 ? "mod1" : "mod2"]];
+    const label = `▼ ${modLabel} · ${member.name}`;
+    ctx.strokeText(label, member.x, member.y - member.radius - 52 + bounce);
+    ctx.fillText(label, member.x, member.y - member.radius - 52 + bounce);
+  }
+
   // Cunha sutil mostrando pra onde o general está mirando.
   const main = mainCharacter();
   if (main && main.hp > 0 && (state.mode === "playing" || state.mode === "prep")) {
@@ -3315,6 +3340,65 @@ function drawMinimap() {
 }
 
 
+// Quem está selecionado ao segurar LB/LT (ou 1/2 no teclado)?
+function selectedCompanionIndex() {
+  if (state.party.length < 2) return 0;
+  const pad = navigator.getGamepads?.()[0];
+  const padPressed = (index) => {
+    const button = pad?.buttons[index];
+    return Boolean(button && (button.pressed || button.value > 0.45));
+  };
+  if (input.keys.has(settings.keys.mod1) || padPressed(settings.pad.mod1)) return 1;
+  if (input.keys.has(settings.keys.mod2) || padPressed(settings.pad.mod2)) return 2;
+  return 0;
+}
+
+function drawSelectedCompanionPanel() {
+  const index = selectedCompanionIndex();
+  if (!index || !state.party[index]) return;
+  const member = state.party[index];
+  const data = CLASSES[member.classId];
+  const modLabel = currentInputKind() === "keyboard" ? settings.keys[index === 1 ? "mod1" : "mod2"].toUpperCase()
+    : PAD_NAMES[settings.pad[index === 1 ? "mod1" : "mod2"]];
+  const skillLabels = data.skills.map((skillId, skillIndex) => {
+    const skill = SKILLS[skillId];
+    const button = currentInputKind() === "keyboard"
+      ? settings.keys[skillIndex === 0 ? "skill1" : "skill2"].toUpperCase()
+      : PAD_NAMES[settings.pad[skillIndex === 0 ? "skill1" : "skill2"]];
+    const cd = member.skillCooldowns[skillIndex];
+    const status = cd > 0 ? `⏳${cd.toFixed(1)}s` : member.mana < skill.mana ? "sem mana" : "pronta";
+    return { skill, button, status, ready: cd <= 0 && member.mana >= skill.mana };
+  });
+  const panel = { x: W / 2 - 270, y: H - 168, w: 540, h: 92 };
+  ctx.fillStyle = "rgba(38,28,64,0.94)";
+  roundRect(panel.x, panel.y, panel.w, panel.h, 18);
+  ctx.fill();
+  ctx.strokeStyle = "#b07fe8";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#e5d4ff";
+  ctx.font = "900 20px system-ui";
+  ctx.fillText(`${modLabel} segurado · ${FACTIONS[member.factionId].icon} ${member.name} — ${data.icon} ${data.label} Nv.${member.level}`,
+    W / 2, panel.y + 30);
+  skillLabels.forEach(({ skill, button, status, ready }, i) => {
+    const x = panel.x + 22 + i * 262;
+    ctx.fillStyle = ready ? "rgba(105,219,124,0.18)" : "rgba(255,255,255,0.07)";
+    roundRect(x, panel.y + 42, 250, 40, 12);
+    ctx.fill();
+    ctx.strokeStyle = ready ? "#69db7c" : "rgba(255,255,255,0.25)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.font = "900 16px system-ui";
+    ctx.fillText(`${button} · ${skill.icon} ${skill.name}`, x + 125, panel.y + 60);
+    ctx.font = "700 13px system-ui";
+    ctx.fillStyle = ready ? "#8ee6a0" : "#ffb3b3";
+    ctx.fillText(`${skill.mana} mana · ${status}`, x + 125, panel.y + 77);
+  });
+}
+
+
 function drawHud() {
   if (!state.party.length) return;
 
@@ -3322,10 +3406,13 @@ function drawHud() {
   state.party.forEach((member, index) => {
     const x = 18 + index * 218;
     const y = 14;
-    ctx.fillStyle = member.role === "main" ? "rgba(74,61,28,0.92)" : "rgba(10,13,22,0.78)";
+    const isSelected = index === selectedCompanionIndex() && index !== 0;
+    ctx.fillStyle = member.role === "main" ? "rgba(74,61,28,0.92)"
+      : isSelected ? "rgba(58,38,92,0.95)" : "rgba(10,13,22,0.78)";
     roundRect(x, y, 204, 58, 14);
     ctx.fill();
-    ctx.strokeStyle = member.role === "main" ? "#e8b84b" : "rgba(255,255,255,0.2)";
+    ctx.strokeStyle = member.role === "main" ? "#e8b84b" : isSelected ? "#b07fe8" : "rgba(255,255,255,0.2)";
+    ctx.lineWidth = isSelected ? 3 : 1;
     ctx.stroke();
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
@@ -3550,6 +3637,7 @@ function draw() {
   ctx.globalAlpha = 1;
   ctx.restore();
   drawHud();
+  drawSelectedCompanionPanel();
   drawMinimap();
   if (state.mapOpen) drawWorldMap();
 }
