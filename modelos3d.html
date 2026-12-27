@@ -89,6 +89,34 @@ const MODELS = [
  ["mech_pack/Stan","🤖 Mech Stan (boss)","Bosses"],
 ];
 const BASE = "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/";
+// Nosso jogo: facções e classes do 2D sobre bases animadas, com traços da facção
+const KAY = "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/";
+const SKEL = "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Characters/gltf/";
+const FACTIONS = [
+ ["Humano","🧑",0xffffff,1,[]],
+ ["Orc","👹",0x9fd08a,1.08,["tusks"]],
+ ["Macaco","🐵",0xd8b48c,.94,["monkeyEars","tail"]],
+ ["Elfo","🧝",0xd8f0e0,1.02,["elfEars"]],
+ ["Anão","🧔",0xf0d0b0,.78,["beard"]],
+ ["Draconiano","🐲",0xe8a0a0,1.06,["horns","tail"]],
+];
+const CLASSES = [
+ ["Knight","⚔️ Knight"],["Mage","🔮 Mago"],["Rogue_Hooded","🏹 Arqueiro"],
+ ["Rogue","🗡️ Ladino"],["Mage","✨ Healer"],
+];
+for (const [fname,ficon,tint,fscale,traits] of FACTIONS)
+ for (const [base,cname] of CLASSES)
+  MODELS.unshift([KAY+base,`${ficon} ${fname} ${cname}`,"Nosso jogo",{tint,scale:fscale,traits}]);
+MODELS.push(
+ [SKEL+"Skeleton_Minion","👺 Goblin (nosso mob)","Nosso jogo",{tint:0xa8d88a,scale:.82,traits:["elfEars"]}],
+ [KAY+"Barbarian","👹 Orc brutal (nosso mob)","Nosso jogo",{tint:0x8fc878,scale:1.12,traits:["tusks"]}],
+ [KAY+"Mage","🔮 Xamã orc (nosso mob)","Nosso jogo",{tint:0x9fd08a,scale:1,traits:["tusks"]}],
+ [KAY+"Rogue_Hooded","🏹 Goblin arqueiro (nosso mob)","Nosso jogo",{tint:0xa8d88a,scale:.85,traits:["elfEars"]}],
+ [KAY+"Knight","🛡️ Orc escudeiro (nosso mob)","Nosso jogo",{tint:0x8fc878,scale:1.05,traits:["tusks"]}],
+ ["animals_pack/Wolf","🐺 Lobo (nosso mob)","Nosso jogo",{}],
+ [KAY+"Barbarian","👹 Groth, o Quebra-Bandeiras (boss)","Nosso jogo",{tint:0xd88a8a,scale:1.45,traits:["horns","tusks"]}],
+);
+
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -148,7 +176,7 @@ function play(names,once=false){
  current=name;
  if(once)busyUntil=performance.now()+a.getClip().duration*1000;
 }
-function loadModel(file,label){
+function loadModel(file,label,cfg={}){
  status.textContent=`Carregando ${label}…`;
  new GLTFLoader().load((file.startsWith("http")?file:BASE+file)+".glb",gltf=>{
   while(player.children.length)player.remove(player.children[0]);
@@ -157,7 +185,41 @@ function loadModel(file,label){
   model.updateMatrixWorld(true);
   const box=new THREE.Box3().setFromObject(model);
   const size=box.getSize(new THREE.Vector3());
-  model.scale.setScalar(THREE.MathUtils.clamp(1.9/Math.max(size.y,.001),.02,5));
+  model.scale.setScalar(THREE.MathUtils.clamp(1.9/Math.max(size.y,.001),.02,5)*(cfg.scale||1));
+  if(cfg.tint)model.traverse(o=>{
+   if(o.isMesh&&o.material&&o.material.color){
+    o.material=o.material.clone();o.material.color.multiply(new THREE.Color(cfg.tint));
+   }
+  });
+  // traços da facção presos nos ossos
+  const headBone=model.getObjectByName("head");
+  const hipsBone=model.getObjectByName("hips");
+  const prop=(geo,color,x,y,z,parent)=>{
+   const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.8,flatShading:true}));
+   m.position.set(x,y,z);m.castShadow=true;(parent||headBone)?.add(m);return m;
+  };
+  for(const trait of cfg.traits||[]){
+   if(trait==="elfEars"&&headBone)for(const sd of[-1,1]){
+    const ear=prop(new THREE.ConeGeometry(.07,.42,6),0xf0d8b8,sd*.24,.12,0);
+    ear.rotation.z=-sd*1.15;
+   }
+   if(trait==="monkeyEars"&&headBone)for(const sd of[-1,1])
+    prop(new THREE.SphereGeometry(.11,8,7),0xd8a878,sd*.25,.1,0);
+   if(trait==="tusks"&&headBone)for(const sd of[-1,1])
+    prop(new THREE.ConeGeometry(.04,.2,6),0xffffff,sd*.1,-.24,.2);
+   if(trait==="horns"&&headBone)for(const sd of[-1,1]){
+    const horn=prop(new THREE.ConeGeometry(.07,.42,7),0xe8dcc0,sd*.2,.34,-.02);
+    horn.rotation.z=-sd*.55;
+   }
+   if(trait==="beard"&&headBone){
+    const beard=prop(new THREE.ConeGeometry(.24,.62,8),0xb85c2e,0,-.42,.14);
+    beard.rotation.x=.18;
+   }
+   if(trait==="tail"&&hipsBone){
+    for(let i=0;i<4;i++)
+     prop(new THREE.SphereGeometry(.09-i*.012,7,6),0x8a6a4a,0,-.05-i*.06,-.22-i*.17,hipsBone);
+   }
+  }
   model.updateMatrixWorld(true);
   const box2=new THREE.Box3().setFromObject(model);
   model.position.y=-box2.min.y;
@@ -180,14 +242,15 @@ function renderOptions(){
   if(activeCat!=="Todos"&&cat!==activeCat)continue;
   if(q&&!(label+" "+file+" "+cat).toLowerCase().includes(q))continue;
   const o=document.createElement("option");
-  o.value=file;o.textContent=`${label} · ${cat}`;
+  o.value=MODELS.indexOf(MODELS.find(m=>m[0]===file&&m[1]===label));
+  o.textContent=`${label} · ${cat}`;
   o.dataset.label=label;
   modelsEl.appendChild(o);
   if(!first)first=o;
  }
  if(first)modelsEl.value=first.value;
 }
-for(const cat of ["Todos","Heróis","Mobs","Bosses"]){
+for(const cat of ["Todos","Nosso jogo","Heróis","Mobs","Bosses"]){
  const b=document.createElement("button");b.textContent=cat;
  if(cat==="Todos")b.classList.add("active");
  b.onclick=()=>{
@@ -200,7 +263,7 @@ for(const cat of ["Todos","Heróis","Mobs","Bosses"]){
 searchEl.addEventListener("input",renderOptions);
 modelsEl.addEventListener("change",()=>{
  const o=modelsEl.selectedOptions[0];
- if(o){loadModel(o.value,o.dataset.label);setPicker(false);}
+ if(o){const m=MODELS[Number(o.value)];loadModel(m[0],m[1],m[3]||{});setPicker(false);}
 });
 const picker=document.getElementById("picker");
 const toggle=document.getElementById("toggle-picker");
@@ -211,9 +274,10 @@ function setPicker(open){
  document.getElementById("stick").style.bottom=open?"250px":"76px";
 }
 toggle.onclick=()=>setPicker(picker.classList.contains("closed"));
+activeCat="Nosso jogo";
+catsEl.querySelectorAll("button").forEach(x=>x.classList.toggle("active",x.textContent==="Nosso jogo"));
 renderOptions();
-modelsEl.value="animals_pack/Wolf";
-loadModel("animals_pack/Wolf","🐺 Lobo");
+loadModel(MODELS[0][0],MODELS[0][1],MODELS[0][3]||{});
 
 const keys=new Set();let touch={x:0,y:0};
 function attack(){if(!dead)play(["1H_Melee_Attack_Chop","2H_Melee_Attack","Attack","Punch"],true);}
