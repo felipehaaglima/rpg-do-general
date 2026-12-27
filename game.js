@@ -17,6 +17,8 @@
 */
 
 const canvas = document.getElementById("game");
+const spriteSheet = new Image();
+spriteSheet.src = window.SPRITES_DATA_URL || ""; // grade 4x4 gerada pra este jogo
 const ctx = canvas.getContext("2d");
 const W = canvas.width;
 const H = canvas.height;
@@ -3060,6 +3062,21 @@ function drawBar(x, y, w, h, value, max, color) {
   ctx.fill();
 }
 
+// Sprite de verdade: grade 4x4 em assets/sprites.png.
+function spriteCell(entity, isEnemy) {
+  if (isEnemy) {
+    return { goblin: [1,2], orc: [2,2], shaman: [3,2], wolf: [0,3],
+      goblinArcher: [1,3], shieldOrc: [2,3], boss: [3,3] }[entity.type] || [1,2];
+  }
+  const byClass = { knight: [0,0], archer: [1,0], healer: [2,0], mage: [3,0], rogue: [0,1] };
+  if (entity.factionId === "elf" && entity.classId === "archer") return [1,1];
+  if (entity.factionId === "dwarf" && entity.classId === "knight") return [2,1];
+  if (entity.factionId === "draconian" && entity.classId === "mage") return [3,1];
+  if (entity.factionId === "monkey" && entity.classId === "rogue") return [0,2];
+  return byClass[entity.classId] || [0,0];
+}
+
+
 function drawCharacter(entity, isEnemy = false) {
   const moving = entity.moving || (isEnemy && state.mode === "playing" && entity.windup <= 0);
   const bob = moving ? Math.abs(Math.sin(state.time * 11 + entity.x * 0.05)) * 3 : Math.sin(state.time * 2.4 + entity.x) * 1;
@@ -3080,6 +3097,23 @@ function drawCharacter(entity, isEnemy = false) {
   if (entity.hp <= 0) ctx.globalAlpha = 0.45;
   if (entity.hurtTimer > 0) ctx.globalAlpha = 0.72;
 
+  if (spriteSheet.complete && spriteSheet.naturalWidth > 0) {
+    const [col, row] = spriteCell(entity, isEnemy);
+    const cell = spriteSheet.naturalWidth / 4;
+    const height = r * (entity.type === "boss" ? 3.5 : entity.type === "wolf" ? 2.7 : 4.1) * scale;
+    const width = height;
+    const attackLean = entity.attackAnim > 0
+      ? Math.sin((0.24 - entity.attackAnim) / 0.24 * Math.PI) * 0.16 : 0;
+    ctx.save();
+    ctx.translate(entity.x, y + r * 0.92);
+    if (entity.rollTimer > 0) ctx.rotate((0.34 - entity.rollTimer) / 0.34 * Math.PI * 2);
+    ctx.rotate((dirX >= 0 ? 1 : -1) * attackLean + (moving ? Math.sin(state.time * 11 + entity.x * 0.05) * 0.035 : 0));
+    ctx.scale(dirX < -0.18 ? -1 : 1, 1); // vira pro lado do movimento/mira
+    if (entity.hurtTimer > 0) ctx.filter = "brightness(1.8) saturate(0.4)";
+    ctx.drawImage(spriteSheet, col * cell, row * cell, cell, cell,
+      -width / 2, -height, width, height);
+    ctx.restore();
+  } else {
   ctx.save();
   ctx.translate(entity.x, y);
   if (entity.rollTimer > 0) ctx.rotate((0.34 - entity.rollTimer) / 0.34 * Math.PI * 2);
@@ -3282,6 +3316,7 @@ function drawCharacter(entity, isEnemy = false) {
     ctx.fill();
   }
   ctx.restore();
+  }
 
   ctx.globalAlpha = 1;
   ctx.font = "700 12px system-ui";
