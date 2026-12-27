@@ -141,6 +141,7 @@ body.lefty #touch-buttons { right: auto; left: 14px; transform-origin: bottom le
 }
 
 .faction-card span { font-size: 24px; }
+.faction-card small { color: var(--muted); font-size: 10px; font-weight: 650; line-height: 1.25; }
 .faction-card.selected {
   border-color: var(--gold);
   outline: 2px solid rgba(232, 184, 75, 0.55);

@@ -22,30 +22,30 @@
         <div class="panel">
           <p class="eyebrow">Protótipo jogável · browser · offline</p>
           <h1>RPG do General</h1>
-          <p class="subtitle">Você movimenta o general e comanda as skills dos dois contratados. O trio inteiro é da <strong>mesma facção</strong>: guerreiro só contrata gente do próprio povo.</p>
+          <p class="subtitle">Você movimenta o general e comanda as skills dos dois contratados. O trio inteiro é da <strong>mesma facção</strong>. Skill 1 = controle/suporte, skill 2 = poder grande.</p>
           <div class="faction-grid" role="group" aria-label="Facção do general">
-            <button class="faction-card selected" data-faction="human"><span>🧑</span>Humano</button>
-            <button class="faction-card" data-faction="orc"><span>👹</span>Orc</button>
-            <button class="faction-card" data-faction="monkey"><span>🐒</span>Macaco</button>
-            <button class="faction-card" data-faction="elf"><span>🧝</span>Elfo</button>
-            <button class="faction-card" data-faction="dwarf"><span>🧔</span>Anão</button>
-            <button class="faction-card" data-faction="draconian"><span>🐉</span>Draconiano</button>
+            <button class="faction-card selected" data-faction="human"><span>🧑</span>Humano<small>Formação: +mana</small></button>
+            <button class="faction-card" data-faction="orc"><span>👹</span>Orc<small>Fúria: +dano ferido</small></button>
+            <button class="faction-card" data-faction="monkey"><span>🐒</span>Macaco<small>Agilidade: rola barato</small></button>
+            <button class="faction-card" data-faction="elf"><span>🧝</span>Elfo<small>Olho élfico: crítico</small></button>
+            <button class="faction-card" data-faction="dwarf"><span>🧔</span>Anão<small>Pele de pedra: -dano</small></button>
+            <button class="faction-card" data-faction="draconian"><span>🐉</span>Draconiano<small>Sangue de dragão: +skill</small></button>
           </div>
           <div class="class-grid">
             <button class="class-card" data-class="knight">
               <span class="class-icon">🛡️</span>
               <strong>Knight</strong>
-              <small>Você segura a linha.<br>Contrata arqueiro + healer da facção.</small>
+              <small>Você segura a linha.<br>📣 Provocar · 🌀 Giro de Aço</small>
             </button>
             <button class="class-card" data-class="archer">
               <span class="class-icon">🏹</span>
               <strong>Arqueiro</strong>
-              <small>Você bate de longe.<br>Contrata knight + healer da facção.</small>
+              <small>Você bate de longe.<br>🎯 Marcar · 🌧️ Chuva de Flechas</small>
             </button>
             <button class="class-card" data-class="healer">
               <span class="class-icon">✨</span>
               <strong>Healer</strong>
-              <small>Você sustenta o trio.<br>Contrata knight + arqueiro da facção.</small>
+              <small>Você sustenta o trio.<br>💚 Círculo de Cura · ☀️ Bênção</small>
             </button>
           </div>
           <p class="hint">Teclado/mouse, touch e controle Xbox funcionam. No controle, aperte A para começar com Knight.</p>
@@ -91,6 +91,10 @@
           <div class="setting-row">
             <label for="set-vibrate">Vibrar ao apanhar</label>
             <input id="set-vibrate" type="checkbox" checked>
+          </div>
+          <div class="setting-row">
+            <label for="set-sound">Som de combate</label>
+            <input id="set-sound" type="checkbox" checked>
           </div>
           <div class="setting-row">
             <label for="set-touch-size">Tamanho dos botões</label>

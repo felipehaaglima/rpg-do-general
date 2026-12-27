@@ -78,65 +78,77 @@ const SKILLS = {
   taunt: {
     name: "Provocar",
     icon: "📣",
+    short: "Provocar",
+    color: "#7fb2ff",
     mana: 18,
     cooldown: 9,
     aimed: false,
-    description: "Inimigos focam o knight e ele ganha escudo.",
+    description: "Skill 1 · controle: inimigos focam o knight, ele ganha escudo.",
   },
   whirlwind: {
     name: "Giro de Aço",
     icon: "🌀",
+    short: "Giro",
+    color: "#dbeafe",
     mana: 24,
     cooldown: 8,
     aimed: false,
-    description: "Dano e empurrão ao redor do knight.",
+    description: "Skill 2 · área: dano e empurrão ao redor do knight.",
   },
   mark: {
     name: "Flecha Marcante",
     icon: "🎯",
+    short: "Marcar",
+    color: "#ffd166",
     mana: 16,
     cooldown: 7,
     aimed: true,
     radius: 72,
-    description: "Marca inimigos na área: +60% de dano recebido.",
+    description: "Skill 1 · controle: área marcada recebe +60% de dano.",
   },
   arrowRain: {
     name: "Chuva de Flechas",
     icon: "🌧️",
+    short: "Chuva",
+    color: "#8ee6a0",
     mana: 34,
     cooldown: 13,
     aimed: true,
     radius: 104,
-    description: "Área de dano contínuo por alguns segundos.",
+    description: "Skill 2 · área: dano contínuo no círculo escolhido.",
   },
   healArea: {
     name: "Círculo de Cura",
     icon: "💚",
+    short: "Cura",
+    color: "#69db7c",
     mana: 30,
     cooldown: 11,
     aimed: true,
     radius: 112,
-    description: "Cura aliados dentro da área escolhida.",
+    description: "Skill 1 · suporte: cura quem estiver no círculo.",
   },
   blessing: {
     name: "Bênção do General",
     icon: "☀️",
+    short: "Bênção",
+    color: "#fff7cc",
     mana: 28,
     cooldown: 16,
     aimed: false,
-    description: "Cura leve e buff de dano/velocidade para o trio.",
+    description: "Skill 2 · suporte: cura leve e buff pro trio inteiro.",
   },
 };
 
 // Facções: regra do jogo — guerreiro só contrata gente da própria facção.
 // O trio inteiro nasce da facção escolhida no menu; as classes se complementam.
 const FACTIONS = {
-  human:     { label: "Humano",     icon: "🧑", hpMul: 1.0,  speedMul: 1.0,  names: ["Lia", "Niko"] },
-  orc:       { label: "Orc",        icon: "👹", hpMul: 1.15, speedMul: 0.92, names: ["Ghor", "Urzha"] },
-  monkey:    { label: "Macaco",     icon: "🐒", hpMul: 0.92, speedMul: 1.12, names: ["Kiko", "Bento"] },
-  elf:       { label: "Elfo",       icon: "🧝", hpMul: 0.95, speedMul: 1.05, names: ["Lia", "Thalor"] },
-  dwarf:     { label: "Anão",       icon: "🧔", hpMul: 1.2,  speedMul: 0.88, names: ["Borin", "Hilda"] },
-  draconian: { label: "Draconiano", icon: "🐉", hpMul: 1.08, speedMul: 0.97, names: ["Kael", "Syrra"] },
+  human:     { label: "Humano",     icon: "🧑", passive: "Formação", passiveDesc: "mana regenera 40% mais rápido", hpMul: 1.0,  speedMul: 1.0,  names: ["Lia", "Niko"] },
+  orc:       { label: "Orc",        icon: "👹", passive: "Fúria", passiveDesc: "+15% de dano com vida abaixo da metade", hpMul: 1.15, speedMul: 0.92, names: ["Ghor", "Urzha"] },
+  monkey:    { label: "Macaco",     icon: "🐒", passive: "Agilidade", passiveDesc: "rolar custa metade da stamina", hpMul: 0.92, speedMul: 1.12, names: ["Kiko", "Bento"] },
+  elf:       { label: "Elfo",       icon: "🧝", passive: "Olho élfico", passiveDesc: "15% de chance de crítico (dano x1,6)", hpMul: 0.95, speedMul: 1.05, names: ["Lia", "Thalor"] },
+  dwarf:     { label: "Anão",       icon: "🧔", passive: "Pele de pedra", passiveDesc: "recebe 15% menos dano", hpMul: 1.2,  speedMul: 0.88, names: ["Borin", "Hilda"] },
+  draconian: { label: "Draconiano", icon: "🐉", passive: "Sangue de dragão", passiveDesc: "skills causam +15% de dano", hpMul: 1.08, speedMul: 0.97, names: ["Kael", "Syrra"] },
 };
 
 // Classes dos dois contratados conforme a classe do general.
@@ -176,6 +188,8 @@ const state = {
   shake: 0,
   paused: false,
   formationFacing: -Math.PI / 2, // direção da formação, gira devagar (IA calma)
+  effects: [], // anéis/arcos que mostram o que cada poder fez
+  hitstop: 0,
 };
 
 const npc = {
@@ -222,8 +236,12 @@ function hideToastIfExpired() {
   }
 }
 
-function addFloater(x, y, text, color = "#fff") {
-  state.floaters.push({ x, y, text, color, life: 0.9, vy: -42 });
+function addFloater(x, y, text, color = "#fff", size = 15) {
+  state.floaters.push({ x, y, text, color, size, life: size > 18 ? 1.25 : 0.9, vy: -42 });
+}
+
+function addEffect(effect) {
+  state.effects.push({ life: 0.32, maxLife: 0.32, ...effect });
 }
 
 function burst(x, y, color, amount = 14, speed = 180) {
@@ -315,6 +333,7 @@ function startGame(generalClass, factionId = selectedFaction) {
   state.floaters = [];
   state.zones = [];
   state.telegraphs = [];
+  state.effects = [];
   state.focus = null;
   state.wave = 0;
   state.hearts = CONFIG.heartsStart;
@@ -409,14 +428,41 @@ function nextWaveOrVictory() {
   toast(`Onda ${state.wave} limpa. Enter/A começa a próxima. Ferreiro cura o trio.`, 4.5);
 }
 
+// ---------- som curto de feedback ----------
+let audioCtx = null;
+function playTone(freq, seconds = 0.08, type = "triangle", volume = 0.05) {
+  if (!settings.sound) return;
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + seconds);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + seconds);
+  } catch {}
+}
+
 // ---------- dano, cura e ataques básicos ----------
-function damageEnemy(enemy, amount, source = null) {
+function damageEnemy(enemy, amount, source = null, options = {}) {
   if (enemy.hp <= 0) return;
   const marked = state.time < enemy.markedUntil;
-  const finalAmount = Math.round(amount * (marked ? 1.6 : 1));
+  let multiplier = marked ? 1.6 : 1;
+  let critical = false;
+  if (source?.factionId === "orc" && source.hp < source.maxHp * 0.5) multiplier *= 1.15; // Fúria
+  if (source?.factionId === "draconian" && options.skill) multiplier *= 1.15; // Sangue de dragão
+  if (source?.factionId === "elf" && Math.random() < 0.15) { multiplier *= 1.6; critical = true; } // Olho élfico
+  const finalAmount = Math.round(amount * multiplier);
   enemy.hp -= finalAmount;
   enemy.hurtTimer = 0.16;
-  addFloater(enemy.x + rand(-12, 12), enemy.y - enemy.radius - 12, String(finalAmount), marked ? "#ffd166" : "#ffffff");
+  addFloater(enemy.x + rand(-12, 12), enemy.y - enemy.radius - 12,
+    critical ? `${finalAmount}!` : String(finalAmount),
+    critical || marked ? "#ffd166" : "#ffffff", critical ? 21 : 15);
+  if (options.skill || critical) state.hitstop = Math.max(state.hitstop, 0.035);
   burst(enemy.x, enemy.y, enemy.color, 7, 150);
 
   if (source && enemy.type !== "boss") {
@@ -441,7 +487,7 @@ function damageParty(member, amount) {
     return;
   }
 
-  let remaining = amount;
+  let remaining = member.factionId === "dwarf" ? amount * 0.85 : amount; // Pele de pedra
   if (member.shield > 0) {
     const absorbed = Math.min(member.shield, remaining);
     member.shield -= absorbed;
@@ -452,7 +498,8 @@ function damageParty(member, amount) {
   member.hurtTimer = 0.2;
   state.shake = Math.max(state.shake, member.role === "main" ? 5 : 2);
   if (member.role === "main" && settings.vibrate) navigator.vibrate?.(35);
-  addFloater(member.x, member.y - 44, `-${Math.round(amount)}`, "#ff9a9a");
+  addFloater(member.x, member.y - 44, `-${Math.round(remaining)}`, "#ff9a9a");
+  if (member.role === "main") playTone(140, 0.12, "sawtooth", 0.04);
   burst(member.x, member.y, "#d95d5d", 9, 170);
 
   if (member.hp <= 0) {
@@ -486,6 +533,7 @@ function performBasicAttack(member, heavy = false, charge = 0) {
   }
 
   member.attackTimer = data.attackCooldown * (heavy ? 1.55 : 1);
+  if (member.role === "main") playTone(heavy ? 220 : 330, 0.07, "triangle", 0.035);
   const buff = state.time < member.buffUntil ? 1.25 : 1;
   const companionScale = member.role === "main" ? 1 : CONFIG.companionBasicDamageScale;
   const damage = (heavy ? data.heavyDamage : data.lightDamage) * (1 + charge * 0.9) * buff * companionScale;
@@ -500,6 +548,7 @@ function performBasicAttack(member, heavy = false, charge = 0) {
       radius: heavy ? 8 : 6,
       damage,
       friendly: true,
+      owner: member,
       color: member.accent,
       life: 1.15,
       pierce: heavy,
@@ -515,7 +564,9 @@ function performBasicAttack(member, heavy = false, charge = 0) {
         hitAny = true;
       }
     }
+    addEffect({ kind: "arc", x: member.x, y: member.y, radius: reach, facing: member.facing, color: member.accent, life: 0.18, maxLife: 0.18 });
     burst(member.x + direction.x * reach * 0.65, member.y + direction.y * reach * 0.65, member.accent, hitAny ? 16 : 6, 190);
+    if (hitAny && heavy) state.hitstop = Math.max(state.hitstop, 0.04);
   }
 }
 
@@ -529,11 +580,13 @@ function tryUseSkill(memberIndex, skillIndex) {
   const skill = SKILLS[skillId];
 
   if (member.skillCooldowns[skillIndex] > 0) {
-    toast(`${skill.name} em cooldown: ${member.skillCooldowns[skillIndex].toFixed(1)}s`);
+    addFloater(member.x, member.y - 56, `${skill.icon} ${member.skillCooldowns[skillIndex].toFixed(1)}s`, "#ffb3b3");
+    playTone(180, 0.07, "square", 0.025);
     return;
   }
   if (member.mana < skill.mana) {
-    toast(`${member.name} sem mana para ${skill.name}.`);
+    addFloater(member.x, member.y - 56, `${skill.icon} sem mana`, "#74c0fc");
+    playTone(180, 0.07, "square", 0.025);
     return;
   }
 
@@ -573,6 +626,11 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
   member.mana -= skill.mana;
   member.skillCooldowns[skillIndex] = skill.cooldown;
   member.facing = Math.atan2(targetY - member.y, targetX - member.x);
+  // Nome do poder na tela, na cor dele: tu sempre sabes o que acabou de sair.
+  addFloater(member.x, member.y - 64, `${skill.icon} ${skill.name}`, skill.color, 20);
+  addEffect({ kind: "ring", x: skill.aimed ? targetX : member.x, y: skill.aimed ? targetY : member.y,
+    radius: skill.radius || 92, color: skill.color, life: 0.4, maxLife: 0.4 });
+  playTone(skillIndex === 0 ? 520 : 392, 0.14, "triangle", 0.05);
 
   if (skillId === "taunt") {
     member.shield += 55;
@@ -581,12 +639,11 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
       enemy.tauntUntil = state.time + 4;
     }
     burst(member.x, member.y, "#7fb2ff", 34, 240);
-    addFloater(member.x, member.y - 58, "PROVOCAÇÃO!", "#bfe3ff");
   }
 
   if (skillId === "whirlwind") {
     for (const enemy of aliveEnemies()) {
-      if (dist(member, enemy) <= 118 + enemy.radius) damageEnemy(enemy, 42, member);
+      if (dist(member, enemy) <= 118 + enemy.radius) damageEnemy(enemy, 42, member, { skill: true });
     }
     burst(member.x, member.y, "#dbeafe", 42, 300);
     state.shake = Math.max(state.shake, 4);
@@ -597,7 +654,7 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
     for (const enemy of aliveEnemies()) {
       if (Math.hypot(enemy.x - targetX, enemy.y - targetY) <= skill.radius + enemy.radius) {
         enemy.markedUntil = state.time + 6;
-        damageEnemy(enemy, 14, member);
+        damageEnemy(enemy, 14, member, { skill: true });
         marked++;
       }
     }
@@ -624,7 +681,6 @@ function castSkill(memberIndex, skillIndex, targetX, targetY) {
       healMember(ally, 24);
     }
     burst(member.x, member.y, "#fff7cc", 46, 280);
-    addFloater(member.x, member.y - 58, "BÊNÇÃO!", "#fff7cc");
   }
 }
 
@@ -636,7 +692,7 @@ function updateZones(dt) {
       zone.tick = 0.45;
       for (const enemy of aliveEnemies()) {
         if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) <= zone.radius + enemy.radius) {
-          damageEnemy(enemy, 13, zone.owner);
+          damageEnemy(enemy, 13, zone.owner, { skill: true });
         }
       }
       burst(zone.x + rand(-zone.radius, zone.radius) * 0.7, zone.y + rand(-zone.radius, zone.radius) * 0.7, "#dcfce7", 8, 120);
@@ -709,7 +765,7 @@ function updateTimers(dt) {
     member.attackTimer = Math.max(0, member.attackTimer - dt);
     member.hurtTimer = Math.max(0, member.hurtTimer - dt);
     member.rollTimer = Math.max(0, member.rollTimer - dt);
-    member.mana = clamp(member.mana + dt * 7, 0, member.maxMana);
+    member.mana = clamp(member.mana + dt * 7 * (member.factionId === "human" ? 1.4 : 1), 0, member.maxMana);
     member.skillCooldowns = member.skillCooldowns.map((value) => Math.max(0, value - dt));
     if (member.z > 0 || member.vz !== 0) {
       member.z += member.vz * dt;
@@ -936,7 +992,7 @@ function updateProjectiles(dt) {
     if (projectile.friendly) {
       for (const enemy of aliveEnemies()) {
         if (Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y) <= projectile.radius + enemy.radius) {
-          damageEnemy(enemy, projectile.damage, mainCharacter());
+          damageEnemy(enemy, projectile.damage, projectile.owner || mainCharacter());
           if (!projectile.pierce) projectile.life = 0;
           break;
         }
@@ -969,6 +1025,9 @@ function updateParticles(dt) {
     floater.life -= dt;
   }
   state.floaters = state.floaters.filter((f) => f.life > 0);
+
+  for (const effect of state.effects) effect.life -= dt;
+  state.effects = state.effects.filter((e) => e.life > 0);
 }
 
 
@@ -977,6 +1036,7 @@ const DEFAULT_SETTINGS = {
   mode: "auto", // auto | touch | keyboard | gamepad
   autoAim: true,
   vibrate: true,
+  sound: true,
   touchSize: 100,
   touchOpacity: 85,
   lefty: false,
@@ -1043,6 +1103,7 @@ function syncSettingsUi() {
   document.getElementById("set-mode").value = settings.mode;
   document.getElementById("set-autoaim").checked = settings.autoAim;
   document.getElementById("set-vibrate").checked = settings.vibrate;
+  document.getElementById("set-sound").checked = settings.sound;
   document.getElementById("set-touch-size").value = settings.touchSize;
   document.getElementById("set-touch-opacity").value = settings.touchOpacity;
   document.getElementById("set-lefty").checked = settings.lefty;
@@ -1075,6 +1136,7 @@ function setupSettings() {
   bind("set-mode", "change", (el) => settings.mode = el.value);
   bind("set-autoaim", "change", (el) => settings.autoAim = el.checked);
   bind("set-vibrate", "change", (el) => settings.vibrate = el.checked);
+  bind("set-sound", "change", (el) => settings.sound = el.checked);
   bind("set-touch-size", "input", (el) => settings.touchSize = Number(el.value));
   bind("set-touch-opacity", "input", (el) => settings.touchOpacity = Number(el.value));
   bind("set-lefty", "change", (el) => settings.lefty = el.checked);
@@ -1224,11 +1286,12 @@ function actionJump() {
 
 function actionRoll() {
   const main = mainCharacter();
-  if (!main || main.hp <= 0 || main.rollTimer > 0 || main.stamina < 18) return;
+  const rollCost = main?.factionId === "monkey" ? 9 : 18;
+  if (!main || main.hp <= 0 || main.rollTimer > 0 || main.stamina < rollCost) return;
   const move = currentMoveVector();
   main.rollDirection = move.x || move.y ? move : { x: Math.cos(main.facing), y: Math.sin(main.facing) };
   main.rollTimer = 0.34;
-  main.stamina -= 18;
+  main.stamina -= rollCost;
   burst(main.x, main.y, "#bfe3ff", 10, 130);
 }
 
@@ -1413,6 +1476,29 @@ function setupTouch() {
   document.getElementById("touch-confirm").addEventListener("click", confirmFocus);
 }
 setupTouch();
+
+const TOUCH_SKILL_BUTTONS = {
+  skill1: [0, 0], skill2: [0, 1],
+  companion1Skill1: [1, 0], companion1Skill2: [1, 1],
+  companion2Skill1: [2, 0], companion2Skill2: [2, 1],
+};
+function refreshTouchButtons() {
+  if (!document.body.classList.contains("touch") || !state.party.length) return;
+  document.querySelectorAll("[data-action]").forEach((button) => {
+    const slot = TOUCH_SKILL_BUTTONS[button.dataset.action];
+    if (!slot) return;
+    const member = state.party[slot[0]];
+    if (!member) return;
+    const skill = SKILLS[CLASSES[member.classId].skills[slot[1]]];
+    const cooldown = member.skillCooldowns[slot[1]];
+    const ready = cooldown <= 0 && member.mana >= skill.mana && member.hp > 0;
+    const label = cooldown > 0 ? `${skill.icon} ${cooldown.toFixed(0)}s` : `${skill.icon} ${skill.short}`;
+    if (button.textContent !== label) button.textContent = label;
+    button.title = `${member.name}: ${skill.name} — ${skill.description}`;
+    button.style.opacity = ready ? "1" : "0.45";
+    button.style.borderColor = ready ? skill.color : "rgba(255,255,255,0.25)";
+  });
+}
 
 // ---------- desenho ----------
 function roundRect(x, y, w, h, radius) {
@@ -1612,6 +1698,35 @@ function drawZonesAndTelegraphs() {
   }
 }
 
+function drawEffects() {
+  // Cunha sutil mostrando pra onde o general está mirando.
+  const main = mainCharacter();
+  if (main && main.hp > 0 && (state.mode === "playing" || state.mode === "prep")) {
+    const reach = CLASSES[main.classId].range;
+    ctx.fillStyle = input.chargeStartedAt ? "rgba(232,184,75,0.20)" : "rgba(255,255,255,0.06)";
+    ctx.beginPath();
+    ctx.moveTo(main.x, main.y);
+    ctx.arc(main.x, main.y, Math.min(reach, 130), main.facing - 0.42, main.facing + 0.42);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  for (const effect of state.effects) {
+    const progress = 1 - effect.life / effect.maxLife;
+    ctx.globalAlpha = clamp(effect.life / effect.maxLife, 0, 1);
+    ctx.strokeStyle = effect.color;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    if (effect.kind === "arc") {
+      ctx.arc(effect.x, effect.y, effect.radius * (0.55 + progress * 0.45), effect.facing - 0.75, effect.facing + 0.75);
+    } else {
+      ctx.arc(effect.x, effect.y, effect.radius * (0.35 + progress * 0.65), 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawHud() {
   if (!state.party.length) return;
 
@@ -1629,7 +1744,7 @@ function drawHud() {
     ctx.font = "800 14px system-ui";
     ctx.fillStyle = "#fff";
     const prefix = index === 0 ? "GENERAL" : `LB/LT ${index}`;
-    ctx.fillText(`${CLASSES[member.classId].icon} ${member.name} · ${prefix}`, x + 10, y + 20);
+    ctx.fillText(`${FACTIONS[member.factionId].icon} ${member.name} · ${prefix}`, x + 10, y + 20);
     drawBar(x + 10, y + 27, 126, 9, Math.max(0, member.hp), member.maxHp, "#69db7c");
     drawBar(x + 10, y + 40, 126, 7, member.mana, member.maxMana, "#74c0fc");
     ctx.font = "700 12px system-ui";
@@ -1677,7 +1792,7 @@ function drawHud() {
       ctx.fillText(skill.icon, x + 38, y + 28);
       ctx.font = "800 11px system-ui";
       ctx.fillStyle = "#fff";
-      ctx.fillText(labels[slot], x + 38, y + 47);
+      ctx.fillText(`${labels[slot]} ${skill.short}`, x + 38, y + 47);
       ctx.font = "700 10px system-ui";
       ctx.fillStyle = cooldown > 0 ? "#ffb3b3" : "#b9b4a7";
       ctx.fillText(cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${skill.mana} mana`, x + 38, y + 59);
@@ -1732,6 +1847,7 @@ function draw() {
 
   drawArena();
   drawZonesAndTelegraphs();
+  drawEffects();
   drawNpc();
 
   const drawables = [
@@ -1759,8 +1875,8 @@ function draw() {
   ctx.globalAlpha = 1;
 
   ctx.textAlign = "center";
-  ctx.font = "900 15px system-ui";
   for (const floater of state.floaters) {
+    ctx.font = `900 ${floater.size || 15}px system-ui`;
     ctx.globalAlpha = clamp(floater.life, 0, 1);
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
     ctx.lineWidth = 4;
@@ -1781,7 +1897,8 @@ function frame(timestamp) {
   pollGamepad();
 
   if (!state.paused && state.mode !== "menu") {
-    const dt = realDt * (state.focus ? CONFIG.focusTimeScale : 1);
+    if (state.hitstop > 0) state.hitstop -= realDt;
+    const dt = realDt * (state.focus ? CONFIG.focusTimeScale : 1) * (state.hitstop > 0 ? 0.12 : 1);
     state.time += dt;
     updateTimers(dt);
     updatePlayer(realDt); // general continua responsivo mesmo mirando magia
@@ -1793,6 +1910,7 @@ function frame(timestamp) {
     hideToastIfExpired();
   }
 
+  refreshTouchButtons();
   draw();
   requestAnimationFrame(frame);
 }

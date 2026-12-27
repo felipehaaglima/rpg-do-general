@@ -81,6 +81,7 @@ Use preferencialmente o IPv4 da rede local em casa. Se o Windows Firewall pergun
 - `styles.css` — layout responsivo e controles touch
 - `game.js` — jogo inteiro, comentado em português
 - `CONCEITO.md` — documento da ideia, facções, monetização e perguntas abertas
+- `PODERES.md` — desenho dos poderes: padrão de botão, kits por classe e passivas de facção
 - `iniciar-servidor.bat` — sobe servidor local na porta 5173
 
 ## Onde mexer para balancear
