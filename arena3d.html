@@ -18,7 +18,7 @@
   #btn-atk{right:24px;bottom:58px}#btn-roll{right:98px;bottom:34px}#btn-skill{right:38px;bottom:132px}
   @media (hover:hover) and (pointer:fine){#stick,.btn{display:none}}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="app"></div>
@@ -31,6 +31,8 @@
 <button class="btn" id="btn-atk">⚔️</button><button class="btn" id="btn-roll">🌀</button><button class="btn" id="btn-skill">🔥</button>
 <script type="module">
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 
 const app = document.getElementById("app");
 const renderer = new THREE.WebGLRenderer({ antialias:true });
@@ -390,6 +392,58 @@ function makeWolf() {
   return { group:g, body, head, jaw, tail, arms:{L:legs.L,R:legs.R}, legs, ring:null, kind:"wolf" };
 }
 
+
+// Lobo modelado de verdade (Quaternius, CC0 — uso comercial livre), com rig e animações
+let wolfTemplate = null, wolfClips = [];
+function makeModelWolf() {
+  const model = SkeletonUtils.clone(wolfTemplate);
+  model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = 1.62 / Math.max(size.y, .001);
+  model.scale.setScalar(scale);
+  const box2 = new THREE.Box3().setFromObject(model);
+  model.position.y = -box2.min.y;
+  const group = new THREE.Group(); group.add(model);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(.95,24),
+    new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:.3 }));
+  shadow.rotation.x = -Math.PI/2; shadow.position.y = .02; shadow.scale.set(1.35,1,1); group.add(shadow);
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = {};
+  for (const clip of wolfClips) {
+    const short = clip.name.split("|").at(-1);
+    actions[short] = mixer.clipAction(clip);
+  }
+  let current = "";
+  function setAnim(name, fade=.18) {
+    if (current === name || !actions[name]) return;
+    if (actions[current]) actions[current].fadeOut(fade);
+    const a = actions[name];
+    a.reset().fadeIn(fade).play();
+    if (name === "Attack" || name === "Death") { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
+    current = name;
+  }
+  setAnim("Gallop", 0);
+  return { group, body:model, head:model, arms:{}, legs:{}, ring:null, kind:"wolf", mixer, setAnim };
+}
+new GLTFLoader().load(
+  "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Wolf.glb",
+  gltf => {
+    wolfTemplate = gltf.scene; wolfClips = gltf.animations;
+    // troca os lobos procedurais que já estiverem na arena
+    for (const e of enemies) if (e.kind === "wolf" && !e.mixer) {
+      const pos = e.group.position.clone(), rot = e.group.rotation.y;
+      scene.remove(e.group);
+      Object.assign(e, makeModelWolf());
+      e.group.position.copy(pos); e.group.rotation.y = rot;
+      scene.add(e.group);
+    }
+    log("🐺 Lobo modelado carregado");
+  },
+  undefined,
+  () => log("Lobo modelado não carregou — fica o procedural")
+);
+
 // Entidades
 const party = [
   { ...makeCharacter({ cloth:0x315a9e, kind:"knight" }), name:"General", hp:220, maxHp:220, speed:6.4, role:"main" },
@@ -409,7 +463,7 @@ function spawnWave() {
     ? [["orc",0x4d7a3a,-7,-8],["shaman",0x5b3a8c,6,-9],["goblin",0x5d8a3a,0,-12],["wolf",0,-4,-6]]
     : [["boss",0x7a2e35,0,-10]];
   for (const [kind,cloth,x,z] of defs) {
-    const visual = kind==="wolf" ? makeWolf()
+    const visual = kind==="wolf" ? (wolfTemplate ? makeModelWolf() : makeWolf())
       : makeCharacter({ cloth, kind, skin:0x7fae5a, scale: kind==="boss"?1.65:kind==="orc"?1.18:1 });
     visual.group.position.set(x,0,z); scene.add(visual.group);
     enemies.push({ ...visual, kind, hp: kind==="boss"?900:kind==="orc"?260:150,
@@ -480,9 +534,13 @@ function nearestEnemy(from, range=99) {
 function damageEnemy(e, amount, color=0xffd166) {
   e.hp -= amount;
   burst(e.group.position.clone().add(new THREE.Vector3(0,1.6,0)), color, 16, 3.4);
-  if (e.hp<=0) {
+  if (e.hp<=0 && !e.dying) {
     burst(e.group.position.clone().add(new THREE.Vector3(0,1.2,0)), 0xffffff, 42, 5.5);
-    scene.remove(e.group); enemies = enemies.filter(x=>x!==e);
+    if (e.mixer) {
+      e.dying = true; e.setAnim("Death", .08);
+      setTimeout(()=>{ scene.remove(e.group); }, 1100);
+    } else scene.remove(e.group);
+    enemies = enemies.filter(x=>x!==e);
     log(e.kind==="boss" ? "🏆 Groth caiu! O 3D convenceu?" : "💀 Inimigo derrotado · +XP pra equipe");
     if (!enemies.length) setTimeout(()=> wave>=3 ? (wave=0, spawnWave()) : spawnWave(), 1400);
     document.getElementById("status").textContent = `Onda ${wave} · ${enemies.length} inimigos`;
@@ -625,6 +683,11 @@ function frame() {
 
   // Inimigos perseguem e telegrafam
   for (const e of enemies) {
+    if (e.mixer) {
+      e.mixer.update(dt);
+      if (e.dying) continue;
+      e.setAnim(e.windup>0 ? "Attack" : (e.movingNow ? "Gallop" : "Idle"));
+    }
     const target = party.reduce((best,m)=>
       m.group.position.distanceTo(e.group.position) < best.group.position.distanceTo(e.group.position) ? m : best, main);
     const dir = target.group.position.clone().sub(e.group.position); dir.y=0;
@@ -641,12 +704,14 @@ function frame() {
         e.attackTimer = e.kind==="boss" ? 2.1 : 1.55;
       }
     } else if (d > (e.kind==="boss"?3.2:1.75)) {
+      e.movingNow = true;
       dir.normalize();
       e.group.position.addScaledVector(dir, e.speed*dt);
       e.group.rotation.y = Math.atan2(dir.x, dir.z);
       e.body.rotation.x = 0;
       animateEntity(e, dt, true, t);
     } else {
+      e.movingNow = false;
       e.group.rotation.y = Math.atan2(dir.x, dir.z);
       animateEntity(e, dt, false, t);
       if (e.attackTimer<=0) {
