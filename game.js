@@ -254,6 +254,8 @@ const state = {
   camera: { x: 0, y: 0 },
   dying: [],
   mainTargetId: null,
+  autoCompanionSkills: false,
+  autoSkillTimer: 0,
   mapOpen: false,
 };
 
@@ -1495,6 +1497,55 @@ function companionAnchor(member, index) {
   };
 }
 
+function toggleAutoCompanionSkills() {
+  state.autoCompanionSkills = !state.autoCompanionSkills;
+  toast(state.autoCompanionSkills
+    ? "🤖 Magias dos companheiros: AUTO — eles decidem, tu ainda podes disparar com LB/LT."
+    : "✋ Magias dos companheiros: MANUAL — só quando tu comandares com LB/LT.");
+  playTone(state.autoCompanionSkills ? 740 : 440, 0.12, "sine", 0.04);
+}
+
+// Modo auto: companheiro decide a magia, respeitando cooldown e mana.
+// O jogador continua podendo disparar na mão a qualquer momento.
+function updateAutoCompanionSkills(dt) {
+  if (!state.autoCompanionSkills || state.mode !== "playing" || state.focus) return;
+  state.autoSkillTimer -= dt;
+  if (state.autoSkillTimer > 0) return;
+  state.autoSkillTimer = 0.45;
+
+  state.party.slice(1).forEach((member, companionIndex) => {
+    const memberIndex = companionIndex + 1;
+    if (member.hp <= 0) return;
+    const target = classTarget(member);
+    const hurtAlly = [...state.party].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+    const cluster = target
+      ? aliveEnemies().filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 150).length
+      : 0;
+
+    CLASSES[member.classId].skills.forEach((skillId, skillIndex) => {
+      const skill = SKILLS[skillId];
+      if (member.skillCooldowns[skillIndex] > 0 || member.mana < skill.mana) return;
+      let shouldCast = false;
+      let tx = member.x;
+      let ty = member.y;
+      if (HELP_SKILLS.has(skillId)) {
+        shouldCast = hurtAlly.hp / hurtAlly.maxHp < 0.62 || hurtAlly.downed;
+        tx = hurtAlly.x; ty = hurtAlly.y;
+      } else if (skillIndex === 0) {
+        shouldCast = Boolean(target) && dist(member, target) < 460;
+        if (target) { tx = target.x; ty = target.y; }
+      } else {
+        // Skill grande: guarda pra grupo, boss ou alvo colado no melee.
+        shouldCast = Boolean(target) && (cluster >= 2 || target.type === "boss"
+          || dist(member, target) < 150);
+        if (target) { tx = target.x; ty = target.y; }
+      }
+      if (shouldCast) castSkill(memberIndex, skillIndex, tx, ty);
+    });
+  });
+}
+
+
 function updateCompanions(dt) {
   const main = mainCharacter();
   if (!main) return;
@@ -2203,6 +2254,7 @@ window.addEventListener("keydown", (event) => {
   }
   if (key === "r") usePotion();
   if (key === "t") useManaPotion();
+  if (key === "g") toggleAutoCompanionSkills();
   if (key === "m") state.mapOpen = !state.mapOpen;
   if (key === "enter" && state.mode === "prep") spawnWave(state.wave + 1);
   if (key === keys.interact) interact();
@@ -2533,6 +2585,7 @@ function pollGamepad() {
   if (justPressed(12)) usePotion(); // D-pad cima: frasco de vida
   if (justPressed(13)) useManaPotion(); // D-pad baixo: frasco de mana
   if (justPressed(15)) interact(); // D-pad direita: interagir (X fica só magia)
+  if (justPressed(14)) toggleAutoCompanionSkills(); // D-pad esquerda: auto/manual
   if (justPressed(8)) state.mapOpen = !state.mapOpen; // Select
   if (justPressed(pad.light)) actionLight();
   if (justPressed(pad.heavy)) startHeavyCharge();
@@ -3625,6 +3678,8 @@ function drawHud() {
   drawBar(W - 220, 38, 200, 10, main.stamina, 100, "#e8b84b");
   ctx.font = "700 12px system-ui";
   ctx.fillText("stamina", W - 20, 63);
+  ctx.fillStyle = state.autoCompanionSkills ? "#8ee6a0" : "#b9b4a7";
+  ctx.fillText(state.autoCompanionSkills ? "🤖 magias AUTO (⬅️)" : "✋ magias manual (⬅️)", W - 20, 82);
 
   // Só os dois poderes do general, no ladinho direito.
   // Somem ao dar foco num companheiro (LB/LT segurado ou mira de skill dele).
@@ -3817,6 +3872,7 @@ function frame(timestamp) {
     // Segurando LB/LT, o general também entra no slowmo.
     updatePlayer(selectedCompanionIndex() !== 0 ? dt : realDt);
     updateCompanions(dt);
+    updateAutoCompanionSkills(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
     updateZones(dt);
