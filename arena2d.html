@@ -208,8 +208,9 @@ function update(now){
   P.x=Math.max(a.x+34,Math.min(a.x+a.w-34,P.x));
   P.y=Math.max(a.y+54,Math.min(a.y+a.h-16,P.y));
   P.t+=dt;
-  if(P.state==='walk')P.frame=Math.floor(P.t*9)%4;
-  else if(P.state==='idle')P.frame=[0,1,2,3,2,1][Math.floor(P.t*4)%6];
+  if(P.state==='walk'){P.frame=Math.floor(P.t*11)%4;
+    if(Math.random()<.35)parts.push({x:P.x+(Math.random()-.5)*36,y:P.y+2,vx:-v.x*40+(Math.random()-.5)*30,vy:-14-Math.random()*22,t:0,life:.4,color:'#9a8bb8'});}
+  else if(P.state==='idle')P.frame=Math.floor(P.t*3)%4;
   else P.frame=Math.floor(P.t*({attack:11,roll:10,jump:8}[P.state]||8))%4;
   if(P.state==='attack'&&P.t>.38)P.state=moving?'walk':'idle';
 
