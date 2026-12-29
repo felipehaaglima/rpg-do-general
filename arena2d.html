@@ -208,8 +208,9 @@ function update(now){
   P.x=Math.max(a.x+34,Math.min(a.x+a.w-34,P.x));
   P.y=Math.max(a.y+54,Math.min(a.y+a.h-16,P.y));
   P.t+=dt;
-  const fps={walk:9,attack:11,roll:10,jump:8,idle:2}[P.state]||8;
-  P.frame=Math.floor(P.t*fps)%4;
+  if(P.state==='walk')P.frame=[0,1,2,3,2,1][Math.floor(P.t*10)%6];
+  else if(P.state==='idle')P.frame=[0,1,2,3,2,1][Math.floor(P.t*4)%6];
+  else P.frame=Math.floor(P.t*({attack:11,roll:10,jump:8}[P.state]||8))%4;
   if(P.state==='attack'&&P.t>.38)P.state=moving?'walk':'idle';
 
   for(const pr of projs){pr.t+=dt;pr.x+=pr.vx*dt;pr.y+=pr.vy*dt;
@@ -295,7 +296,7 @@ function draw(){
   ctx.globalAlpha=1;ctx.textAlign='center';ctx.font='900 16px system-ui';
   for(const f of floats){ctx.globalAlpha=1-f.t/1.1;ctx.fillStyle=f.color;ctx.fillText(f.txt,f.x,f.y);}
   ctx.globalAlpha=1;
-  if(loaded<4){ctx.fillStyle='#fff';ctx.font='800 20px system-ui';ctx.fillText('Carregando sprites...',W/2,H/2);}
+  if(loaded<5){ctx.fillStyle='#fff';ctx.font='800 20px system-ui';ctx.fillText('Carregando sprites...',W/2,H/2);}
   if(P.dead>0){ctx.fillStyle='rgba(120,0,0,.35)';ctx.fillRect(0,0,W,H);
     ctx.fillStyle='#fff';ctx.font='900 42px system-ui';ctx.fillText('VOCÊ MORREU',W/2,H/2);}
 }
@@ -303,13 +304,14 @@ function drawPlayer(){
   const size=148;
   ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();
   ctx.ellipse(P.x,P.y+4,42-P.z*.18,13-P.z*.05,0,0,7);ctx.fill();
-  const sheetName={idle:'andando',walk:'andando',attack:'atacando',roll:'rolando',jump:'pulando'}[P.state];
+  const sheetName={idle:'parado',walk:'andando',attack:'atacando',roll:'rolando',jump:'pulando'}[P.state];
   const img=sheets[sheetName];if(!img||!img.complete)return;
-  const frame=P.state==='idle'?0:P.frame;
+  const frame=P.frame;
   ctx.save();
   if(P.hurtT>0&&Math.floor(performance.now()/70)%2)ctx.globalAlpha=.45;
   ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(img,frame*128,ROW[P.dir]*128,128,128,P.x-size/2,P.y-size+8-P.z,size,size);
+  const bob=P.state==='walk'?Math.abs(Math.sin(P.t*20))*5:0;
+  ctx.drawImage(img,frame*128,ROW[P.dir]*128,128,128,P.x-size/2,P.y-size+8-P.z-bob,size,size);
   ctx.restore();
 }
 log('🧙 Orc Mago na arena! Aperta M ou “Invocar mob” pra testar o combate.');
